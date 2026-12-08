@@ -2,6 +2,7 @@ import { ReactNode, useEffect } from 'react';
 import { z } from 'zod';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { AppContext, type AppConfig, type AppContextType, type Theme, type RelayMetadata } from '@/contexts/AppContext';
+import { isAllowedRelayUrl } from '@/lib/relayUrl';
 
 interface AppProviderProps {
   children: ReactNode;
@@ -14,7 +15,7 @@ interface AppProviderProps {
 // Zod schema for RelayMetadata validation
 const RelayMetadataSchema = z.object({
   relays: z.array(z.object({
-    url: z.string().url(),
+    url: z.string().refine(isAllowedRelayUrl, 'Relay must be wss, or ws on localhost'),
     read: z.boolean(),
     write: z.boolean(),
     private: z.boolean().optional(),

@@ -1,9 +1,11 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Home, PieChart, Cloud, CloudOff, RefreshCw, MoreHorizontal, MapPin, Receipt, Wallet, MessageSquare, Plus } from 'lucide-react';
+import { Home, PieChart, Cloud, CloudOff, MoreHorizontal, MapPin, Receipt, Wallet, MessageSquare, Plus } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useBudget } from '@/hooks/useBudget';
 import { useBudgetAutoSave } from '@/hooks/useBudgetAutoSave';
+import { SyncCloudMark, useNavSync } from '@/components/layout/SyncCloudMark';
+import { BackupRestoreDialog } from '@/components/budget/BackupRestoreDialog';
 import { useAddTransaction } from '@/components/budget/AddTransactionProvider';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { cn } from '@/lib/utils';
@@ -12,10 +14,12 @@ export function BottomNavigation() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const { currentBudget, fullState } = useBudget();
+  const { currentBudget } = useBudget();
   const { openAddTransaction } = useAddTransaction() ?? {};
+  const [backupOpen, setBackupOpen] = useState(false);
 
-  const { status: autoSaveStatus, canAutoSave } = useBudgetAutoSave(fullState);
+  const { canAutoSave } = useBudgetAutoSave();
+  const navSync = useNavSync();
 
   // Read the unviewed NWC import count — synced via localStorage custom events
   const [unviewedImports] = useLocalStorage<number>('nwc-unviewed-count', 0);
@@ -68,14 +72,14 @@ export function BottomNavigation() {
   };
 
   const syncConfig = {
-    idle: { icon: Cloud, color: 'text-muted-foreground/50', label: 'Synced' },
-    saving: { icon: RefreshCw, color: 'text-primary animate-spin', label: 'Saving' },
-    saved: { icon: Cloud, color: 'text-success', label: 'Saved' },
-    error: { icon: CloudOff, color: 'text-destructive', label: 'Error' },
-    offline: { icon: CloudOff, color: 'text-muted-foreground/50', label: 'Offline' },
-  }[autoSaveStatus];
+    synced: { icon: Cloud, color: 'text-success' },
+    pending: { icon: Cloud, color: 'text-primary' },
+    error: { icon: CloudOff, color: 'text-destructive' },
+    offline: { icon: CloudOff, color: 'text-muted-foreground/50' },
+  }[navSync.state];
 
   const SyncIcon = syncConfig.icon;
+  const syncLabel = navSync.label;
 
   return (
     <nav
@@ -158,21 +162,27 @@ export function BottomNavigation() {
 
           {/* Sync indicator — flex-1 to match More */}
           <button
+            type="button"
+            onClick={() => setBackupOpen(true)}
+            aria-haspopup="dialog"
+            aria-label={`Backup and sync, ${syncLabel}`}
             className="flex flex-col items-center justify-center flex-1 h-full gap-1 touch-target"
-            title={!user ? 'Log in with Nostr to enable cloud sync' : !canAutoSave ? 'Cloud sync unavailable' : `Cloud sync: ${syncConfig.label}`}
+            title={!user ? 'Log in with Nostr to back up this budget' : `Backup and sync: ${syncLabel}`}
           >
-            <div className={cn(
-              'flex items-center justify-center h-8 w-12 rounded-full',
-              !user || !canAutoSave ? 'text-muted-foreground/30' : syncConfig.color
-            )}>
+            <SyncCloudMark
+              spinning={Boolean(user && canAutoSave && navSync.spinning)}
+              fraction={navSync.fraction}
+              className={cn(!user || !canAutoSave ? 'text-muted-foreground/30' : syncConfig.color)}
+            >
               <SyncIcon className="h-4 w-4" />
-            </div>
+            </SyncCloudMark>
             <span className={cn('text-[10px] font-medium leading-none', !user || !canAutoSave ? 'text-muted-foreground/30' : syncConfig.color)}>
-              {!user ? 'Offline' : !canAutoSave ? 'Offline' : syncConfig.label}
+              {!user ? 'Offline' : !canAutoSave ? 'Offline' : syncLabel}
             </span>
           </button>
         </div>
       </div>
+      <BackupRestoreDialog open={backupOpen} onOpenChange={setBackupOpen} />
     </nav>
   );
 }

@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Home, PieChart, Receipt, Wallet, MessageSquare, MapPin, Plus,
-  Bitcoin, Zap, Cloud, CloudOff, RefreshCw,
+  Bitcoin, Zap, Cloud, CloudOff,
 } from 'lucide-react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useBudget } from '@/hooks/useBudget';
 import { useBudgetAutoSave } from '@/hooks/useBudgetAutoSave';
+import { SyncCloudMark, useNavSync } from '@/components/layout/SyncCloudMark';
+import { BackupRestoreDialog } from '@/components/budget/BackupRestoreDialog';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useAddTransaction } from '@/components/budget/AddTransactionProvider';
 import { cn } from '@/lib/utils';
@@ -18,10 +21,12 @@ export function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const { currentBudget, fullState } = useBudget();
+  const { currentBudget } = useBudget();
   const { config } = useAppContext();
   const { openAddTransaction } = useAddTransaction() ?? {};
-  const { status: autoSaveStatus, canAutoSave } = useBudgetAutoSave(fullState);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const { canAutoSave } = useBudgetAutoSave();
+  const navSync = useNavSync();
 
   const isActive = (path: string) => location.pathname === path;
   const hasBuckets = currentBudget.buckets.length > 0;
@@ -37,13 +42,13 @@ export function Sidebar() {
   ];
 
   const syncConfig = {
-    idle: { icon: Cloud, color: 'text-white/40', label: 'Synced' },
-    saving: { icon: RefreshCw, color: 'text-primary animate-spin', label: 'Saving' },
-    saved: { icon: Cloud, color: 'text-[hsl(var(--success))]', label: 'Saved' },
-    error: { icon: CloudOff, color: 'text-destructive', label: 'Error' },
-    offline: { icon: CloudOff, color: 'text-white/40', label: 'Offline' },
-  }[autoSaveStatus];
+    synced: { icon: Cloud, color: 'text-[hsl(var(--success))]' },
+    pending: { icon: Cloud, color: 'text-primary' },
+    error: { icon: CloudOff, color: 'text-destructive' },
+    offline: { icon: CloudOff, color: 'text-white/40' },
+  }[navSync.state];
   const SyncIcon = syncConfig.icon;
+  const syncLabel = navSync.label;
 
   return (
     <aside className="hidden xl:flex fixed inset-y-0 left-0 z-40 w-64 flex-col bh-brand border-r border-[hsl(var(--brand-border))]">
@@ -103,13 +108,26 @@ export function Sidebar() {
 
       {/* Sync footer */}
       <div className="px-5 py-4 border-t border-[hsl(var(--brand-border))] shrink-0">
-        <div className="flex items-center gap-2 text-[11px] font-mono">
-          <SyncIcon className={cn('h-4 w-4', !user || !canAutoSave ? 'text-white/25' : syncConfig.color)} />
+        <button
+          type="button"
+          onClick={() => setBackupOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`Backup and sync, ${syncLabel}`}
+          className="flex items-center gap-2 text-[11px] font-mono"
+        >
+          <SyncCloudMark
+            spinning={Boolean(user && canAutoSave && navSync.spinning)}
+            fraction={navSync.fraction}
+            className={cn('h-5 w-5', !user || !canAutoSave ? 'text-white/25' : syncConfig.color)}
+          >
+            <SyncIcon className="h-3.5 w-3.5" />
+          </SyncCloudMark>
           <span className={cn(!user || !canAutoSave ? 'text-white/25' : syncConfig.color)}>
-            {!user ? 'Offline' : !canAutoSave ? 'Offline' : syncConfig.label}
+            {!user ? 'Offline' : !canAutoSave ? 'Offline' : syncLabel}
           </span>
-        </div>
+        </button>
       </div>
+      <BackupRestoreDialog open={backupOpen} onOpenChange={setBackupOpen} />
     </aside>
   );
 }

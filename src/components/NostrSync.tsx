@@ -1,16 +1,27 @@
 import { useEffect, useRef, useMemo } from 'react';
 import { useNostr } from '@nostrify/react';
+import { useNostrLogin } from '@nostrify/react/login';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { createEncryptedSerializer, decryptValue } from '@/lib/secureStorage';
-import { SAFE_DEFAULT_BUDGET_STATE, getCurrentMonth } from '@/lib/budgetTypes';
-import type { BudgetState, MonthlyBudget } from '@/lib/budgetTypes';
+import { SAFE_DEFAULT_BUDGET_STATE } from '@/lib/budgetTypes';
+import type { BudgetState } from '@/lib/budgetTypes';
 import type { WealthTrackerState } from '@/lib/wealthTypes';
 import { mergeWealthStates } from '@/lib/wealthTypes';
 import { useToast } from '@/hooks/useToast';
-import { fetchFullBudgetFromNostr } from '@/hooks/useBudgetSync';
-import { mergeMonthlyBudgets } from '@/lib/budgetMerge';
+import { mergeRestoredBudget } from '@/lib/budgetBackup/rules';
+import { isLoopbackRelayUrl } from '@/lib/relayUrl';
+import { markRestoreFinished, resetRestoreGate } from '@/lib/budgetBackup/session';
+import { obtainTagKey, rememberLoginSecret } from '@/lib/budgetBackup/tagKey';
+import {
+  noteMissingMonths,
+  relayPlan,
+  rememberProgress,
+  clearProgress,
+  restorePersonalBudget,
+  seedFromRestore,
+} from '@/lib/budgetBackup/sync';
 
 // Wealth tracker — same NIP-78 kind, different d-tag so the two datasets
 // live side-by-side as separate addressable events.
@@ -22,95 +33,6 @@ const EMPTY_WEALTH_STATE: WealthTrackerState = {
   watchedAddresses: [],
   balanceHistory: [],
 };
-
-// Key used by the Save button to track "last saved state" so the save button
-// can correctly indicate whether there are unsaved changes. After a successful
-// remote download we want to mark the downloaded state as "already saved" so
-// the user doesn't see a red save indicator and accidentally overwrite the
-// remote (which in turn could wipe data on other devices).
-const SAVED_BUDGET_KEY = 'sat-sorter-saved-budget';
-
-/**
- * Merge local and remote budget states without losing data.
- *
- * Rules:
- * - For each month, pick the version that has the most data (buckets + line
- *   items + transactions). Remote is preferred on ties because that's where
- *   the user explicitly saved.
- * - Union months — never drop any month from either side.
- * - Templates and partners: union by id/pubkey.
- * - currentMonth: opening the app stays on this month. A saved backup must
- *   not switch the screen to an older month.
- */
-function mergeBudgetStates(local: BudgetState, remote: BudgetState): BudgetState {
-  // Merge per-month with the shared tombstone-aware engine. The old
-  // "whichever month has more data wins" heuristic resurrected deleted
-  // line items/buckets (a stale-but-bigger snapshot beat a newer-but-smaller
-  // one) and fought with the shared partner sync.
-  const months = new Set<string>();
-  for (const b of local.budgets) months.add(b.month);
-  for (const b of remote.budgets) months.add(b.month);
-
-  const mergedBudgets: MonthlyBudget[] = Array.from(months).map((month) => {
-    const lb = local.budgets.find((b) => b.month === month);
-    const rb = remote.budgets.find((b) => b.month === month);
-    if (lb && rb) return mergeMonthlyBudgets(lb, rb);
-    return lb || rb!;
-  });
-
-  // The month on screen is local. A cloud backup must not jump the user to
-  // whatever month was open the last time they saved.
-  const currentMonth = getCurrentMonth();
-
-  // Union templates by id
-  const templatesMap = new Map<string, NonNullable<BudgetState['templates']>[number]>();
-  for (const t of local.templates || []) templatesMap.set(t.id, t);
-  for (const t of remote.templates || []) {
-    const existing = templatesMap.get(t.id);
-    if (!existing || (t.updatedAt || 0) >= (existing.updatedAt || 0)) {
-      templatesMap.set(t.id, t);
-    }
-  }
-
-  // Union partners by pubkey (prefer remote for up-to-date status).
-  // A reset leaves the local list empty and the thread ended. Do not let an
-  // older cloud backup put that partner back.
-  const partnersMap = new Map<string, NonNullable<BudgetState['partners']>[number]>();
-  const linkEnded = !local.budgetThread
-    || local.budgetThread.status === 'left'
-    || local.budgetThread.status === 'revoked'
-    || local.budgetThread.status === 'none';
-  const partnersCleared = linkEnded && (local.partners || []).length === 0;
-  if (!partnersCleared) {
-    for (const p of local.partners || []) partnersMap.set(p.pubkey, p);
-    for (const p of remote.partners || []) partnersMap.set(p.pubkey, p);
-  }
-
-  // Union payment methods (deduped)
-  const paymentMethodsSet = new Set<string>([
-    ...(local.paymentMethods || []),
-    ...(remote.paymentMethods || []),
-  ]);
-
-  return {
-    currentMonth,
-    currency: remote.currency || local.currency || 'sats',
-    budgets: mergedBudgets,
-    templates: Array.from(templatesMap.values()),
-    partners: Array.from(partnersMap.values()),
-    userRole: partnersCleared ? (local.userRole || 'owner') : (remote.userRole || local.userRole),
-    defaultTemplateId: remote.defaultTemplateId || local.defaultTemplateId,
-    paymentMethods: Array.from(paymentMethodsSet),
-    lastSynced: Math.floor(Date.now() / 1000),
-    // CRITICAL: preserve the shared budget keypair and accessible budgets from
-    // local state. The remote personal budget won't have these — they're only
-    // set locally when the user accepts a partner invite. Without this, the
-    // merge would strip the keypair and break the shared budget sync.
-    budgetKeypair: local.budgetKeypair,
-    accessibleBudgets: local.accessibleBudgets || [],
-    budgetThread: local.budgetThread,
-  };
-}
 
 /**
  * NostrSync - Syncs user's Nostr data on login
@@ -128,6 +50,7 @@ function mergeBudgetStates(local: BudgetState, remote: BudgetState): BudgetState
  */
 export function NostrSync() {
   const { nostr } = useNostr();
+  const { logins } = useNostrLogin();
   const { user } = useCurrentUser();
   const { config, updateConfig } = useAppContext();
   const { toast } = useToast();
@@ -150,10 +73,6 @@ export function NostrSync() {
   // so we don't re-download on every re-render / re-login.
   const syncedPubkeys = useRef<Set<string>>(new Set());
   const syncedWealthPubkeys = useRef<Set<string>>(new Set());
-
-  // Also store the save-button tracker so we can prime it after download.
-  const savedBudgetSerializer = useMemo(() => createEncryptedSerializer<string>(), []);
-  const [, setSavedBudgetStr] = useLocalStorage<string>(SAVED_BUDGET_KEY, '', savedBudgetSerializer);
 
   // Sync relays from Nostr (existing functionality)
   useEffect(() => {
@@ -188,7 +107,7 @@ export function NostrSync() {
                 // are preserved too.
                 const fetchedUrls = new Set(fetchedRelays.map(r => r.url));
                 const preserved = (current.relayMetadata?.relays ?? []).filter(
-                  r => r.private || !fetchedUrls.has(r.url)
+                  r => r.private || isLoopbackRelayUrl(r.url) || !fetchedUrls.has(r.url)
                 );
                 return {
                   ...current,
@@ -215,117 +134,87 @@ export function NostrSync() {
   // Supports the new split storage format (manifest + per-month events) and
   // falls back to the legacy single-blob format for existing users.
   useEffect(() => {
-    console.log('[NostrSync] budget download effect fired', {
-      hasPubkey: !!user?.pubkey,
-      hasNip44: !!user?.signer?.nip44,
-      alreadySynced: syncedPubkeys.current.has(user?.pubkey ?? ''),
-    });
-    if (!user?.pubkey || !user?.signer?.nip44) return;
-
+    if (!user?.pubkey) return;
     const pubkey = user.pubkey;
-    // Only sync once per pubkey per session
     if (syncedPubkeys.current.has(pubkey)) return;
+
+    resetRestoreGate();
+    if (!user.signer?.nip44 || !user.signer.signEvent) {
+      markRestoreFinished();
+      return;
+    }
+    const nip44 = user.signer.nip44;
+    const signEvent = user.signer.signEvent.bind(user.signer);
     syncedPubkeys.current.add(pubkey);
 
     let isMounted = true;
+    const decrypt = nip44.decrypt.bind(nip44);
 
     const downloadBudgetFromNostr = async () => {
       try {
         console.log('[NostrSync] Checking for saved budget on Nostr...');
-
-        // Use the shared helper that understands both the new split format
-        // (one manifest + one tiny event per month) and the old full-blob format.
-        const result = await fetchFullBudgetFromNostr(nostr, user);
-
-        if (!isMounted) return;
-
-        if (!result || !result.data) {
-          console.log('[NostrSync] No saved budget found on Nostr');
-          return;
-        }
-
-        const remoteBudget: BudgetState = result.data;
-
-        if (!remoteBudget.budgets || !Array.isArray(remoteBudget.budgets)) {
-          console.warn('[NostrSync] Remote budget missing budgets array, skipping');
-          return;
-        }
-
-        // Safety guard: if remote has no data, don't do anything
-        if (remoteBudget.budgets.length === 0) {
-          console.log('[NostrSync] Remote budget is empty, nothing to sync');
-          return;
-        }
-
-        // Read the latest local state directly from localStorage to avoid
-        // any stale-closure issues from the initial render.
-        // Decrypt using the device key (data is now encrypted at rest).
         let freshLocal: BudgetState = localBudget;
         try {
           const raw = localStorage.getItem('sat-sorter-budget');
-          if (raw) {
-            const decrypted = decryptValue(raw);
-            freshLocal = JSON.parse(decrypted);
-          }
+          if (raw) freshLocal = JSON.parse(decryptValue(raw));
         } catch {
-          // fall through with closure value
+          // fall through with the hook value
         }
-
-        const merged = mergeBudgetStates(
-          { ...freshLocal, budgetThread: freshLocal.budgetThread || localBudget.budgetThread },
-          remoteBudget,
+        rememberLoginSecret(logins.find((login) => login.pubkey === pubkey));
+        const tagKey = await obtainTagKey(
+          pubkey,
+          { nip44, signEvent },
+          relayPlan(config.relayMetadata.relays).restore,
         );
-
-        // Sanity check: the merge should never reduce the number of budgets
-        // below what we already had locally or what's on the remote.
-        const maxIncoming = Math.max(freshLocal.budgets.length, remoteBudget.budgets.length);
-        if (merged.budgets.length < maxIncoming) {
-          console.error(
-            '[NostrSync] Merge produced fewer months than expected, aborting to protect data',
-            { local: freshLocal.budgets.length, remote: remoteBudget.budgets.length, merged: merged.budgets.length }
-          );
-          return;
-        }
-
-        setLocalBudget(merged);
-
-        // Prime the Save button's saved-state tracker so it doesn't flag the
-        // newly-downloaded budget as "unsaved". This prevents the scenario
-        // where a user clicks Save after login and re-uploads a potentially
-        // incomplete state.
-        const trackerStr = JSON.stringify({
-          budgets: merged.budgets,
-          currency: merged.currency,
-          currentMonth: merged.currentMonth,
-          partners: merged.partners || [],
-          templates: merged.templates || [],
+        const restored = await restorePersonalBudget({
+          pubkey,
+          decrypt: (ciphertext) => decrypt(pubkey, ciphertext),
+          relays: relayPlan(config.relayMetadata.relays).restore,
+          tagKey,
+          localKeys: Array.isArray(freshLocal.budgets) ? freshLocal.budgets.map((month) => month.month) : [],
+          onProgress: rememberProgress,
         });
-        setSavedBudgetStr(trackerStr);
+        if (!isMounted) return;
+        const base: BudgetState = {
+          ...SAFE_DEFAULT_BUDGET_STATE,
+          ...freshLocal,
+          budgets: Array.isArray(freshLocal.budgets) ? freshLocal.budgets : [],
+          accessibleBudgets: freshLocal.accessibleBudgets || localBudget.accessibleBudgets || [],
+          budgetThread: freshLocal.budgetThread || localBudget.budgetThread,
+        };
+        const merged = mergeRestoredBudget(base, restored);
+        if (merged.applied.length > 0) setLocalBudget(merged.state);
+        await seedFromRestore(pubkey, merged.state, restored.reachable ? restored : null);
+        await noteMissingMonths(pubkey, restored.missingMonths);
 
-        console.log('[NostrSync] Budget merged from Nostr:', {
-          localBudgets: freshLocal.budgets.length,
-          remoteBudgets: remoteBudget.budgets.length,
-          mergedBudgets: merged.budgets.length,
-          currentMonth: merged.currentMonth,
-        });
-
-        // Only toast if remote actually added data the user didn't already have
-        const addedMonths = merged.budgets.length - freshLocal.budgets.length;
-        if (freshLocal.budgets.length === 0) {
+        if (merged.applied.length > 0 && base.budgets.length === 0) {
           toast({
-            title: 'Budget synced from cloud',
-            description: `Your saved budget has been restored (${remoteBudget.budgets.length} month${remoteBudget.budgets.length === 1 ? '' : 's'}).`,
+            title: 'Budget restored',
+            description: `Restored ${merged.applied.length} month${merged.applied.length === 1 ? '' : 's'} from your relays.`,
           });
-        } else if (addedMonths > 0) {
+        } else if (merged.applied.length > 0) {
           toast({
-            title: 'Budget synced from cloud',
-            description: `${addedMonths} additional month${addedMonths === 1 ? '' : 's'} restored from Nostr.`,
+            title: 'Budget restored',
+            description: `${merged.applied.length} newer month${merged.applied.length === 1 ? '' : 's'} came in from your relays.`,
           });
         }
-      } catch (error) {
-        console.error('[NostrSync] Failed to download budget:', error);
-        // Remove from synced set so we can retry on next mount
+        if (restored.missingMonths.length > 0) {
+          toast({
+            title: 'Some months did not arrive',
+            description: `${restored.missingMonths.join(', ')} ${restored.missingMonths.length === 1 ? 'is' : 'are'} listed in the backup but missing. Open Backup & Sync to retry.`,
+          });
+        }
+      } catch {
+        console.error('[NostrSync] Failed to download budget');
         syncedPubkeys.current.delete(pubkey);
+        try {
+          await seedFromRestore(pubkey, localBudget, null);
+        } catch {
+          console.warn('[budget-backup] could not queue local months');
+        }
+      } finally {
+        clearProgress();
+        markRestoreFinished();
       }
     };
 
@@ -334,11 +223,10 @@ export function NostrSync() {
     return () => {
       isMounted = false;
     };
-    // We intentionally exclude localBudget from deps — this effect must only
-    // run once per user session (we guard with syncedPubkeys). Including
-    // localBudget would cause re-runs on every state change.
+    // localBudget is read once per login. syncedPubkeys stops a second download
+    // when the signer identity is stable. A signer that arrives later still runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.pubkey]);
+  }, [user?.pubkey, user?.signer]);
 
   // Download wealth tracker data from Nostr on login (once per session) and
   // merge it with whatever is in local storage. Same pattern as budget sync.
