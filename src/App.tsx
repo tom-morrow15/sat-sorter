@@ -17,6 +17,7 @@ import { NWCProvider } from '@/contexts/NWCContext';
 import { BudgetProvider } from '@/contexts/BudgetContext';
 import { OnboardingProvider } from '@/contexts/OnboardingContext';
 import { GuestBudgetBridge } from '@/components/GuestBudgetBridge';
+import { BudgetBackupWorker } from '@/components/BudgetBackupWorker';
 import { AppConfig } from '@/contexts/AppContext';
 import AppRouter from './AppRouter';
 
@@ -59,6 +60,7 @@ export function App() {
               <NostrSync />
               <NWCProvider>
                 <BudgetProvider>
+                  <BudgetBackupWorker />
                   <OnboardingProvider>
                     <GuestBudgetBridge />
                     <TooltipProvider>

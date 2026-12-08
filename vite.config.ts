@@ -29,8 +29,8 @@ function devCspRelax(): Plugin {
     apply: "serve",
     transformIndexHtml(html) {
       return html.replace(
-        "connect-src 'self' blob: https: wss:",
-        "connect-src 'self' blob: https: wss: ws: http://localhost:8099 http://localhost:8090",
+        "connect-src 'self' blob: https: wss: ws://127.0.0.1:* ws://localhost:* ws://[::1]:*",
+        "connect-src 'self' blob: https: wss: ws://127.0.0.1:* ws://localhost:* ws://[::1]:* ws: http://localhost:8099 http://localhost:8090",
       );
     },
   };
