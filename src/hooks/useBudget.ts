@@ -9,12 +9,14 @@ import {
   Transaction,
   BudgetPartner,
   BudgetTemplate,
+  PlannedPaymentMethod,
   createDefaultBuckets,
   getCurrentMonth,
   generateId,
   formatMonth,
 } from '@/lib/budgetTypes';
 import { cloneBudgetForMonth } from '@/lib/budgetMerge';
+import { patchLineItem } from '@/lib/paymentMethods';
 
 export function useBudget() {
   // Use shared context so all components share the same state instance
@@ -183,11 +185,41 @@ export function useBudget() {
             ? {
                 ...b,
                 lineItems: b.lineItems.map(item =>
-                  item.id === lineItemId ? { ...item, ...updates } : item
+                  item.id === lineItemId ? patchLineItem(item, updates) : item
                 ),
               }
             : b
         ),
+      };
+      const budgets = [...prev.budgets];
+      if (idx >= 0) budgets[idx] = next;
+      else budgets.push(next);
+      return { ...prev, budgets };
+    });
+  }, [setState, currentBudget]);
+
+  // Set planned payment methods for several line items in one write.
+  // Used by first-run setup so each choice lands on the same saved month.
+  const setPlannedPaymentMethods = useCallback((
+    updates: Array<{ bucketId: string; lineItemId: string; method: PlannedPaymentMethod | undefined }>,
+  ) => {
+    if (!updates.length) return;
+    const byItem = new Map(updates.map((update) => [update.lineItemId, update]));
+    setState(prev => {
+      const now = Math.floor(Date.now() / 1000);
+      const idx = prev.budgets.findIndex(b => b.month === prev.currentMonth);
+      const budget = idx >= 0 ? prev.budgets[idx] : currentBudget;
+      const next: MonthlyBudget = {
+        ...budget,
+        updatedAt: now,
+        buckets: (budget.buckets || []).map(b => ({
+          ...b,
+          lineItems: (b.lineItems || []).map(item => {
+            const change = byItem.get(item.id);
+            if (!change || change.bucketId !== b.id) return item;
+            return patchLineItem(item, { plannedPaymentMethod: change.method });
+          }),
+        })),
       };
       const budgets = [...prev.budgets];
       if (idx >= 0) budgets[idx] = next;
@@ -608,6 +640,7 @@ export function useBudget() {
     // Line item actions
     addLineItem,
     updateLineItem,
+    setPlannedPaymentMethods,
     deleteLineItem,
 
     // Transaction actions

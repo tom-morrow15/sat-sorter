@@ -154,6 +154,69 @@ describe('buildBudgetContext', () => {
     expect(ctx.other_months[0].transactions[0].note).toBe('Coffee');
   });
 
+  it('tells Budget Buddy the payment plan and groups credit by card', () => {
+    const april = makeBudget([incomeBucket, housingBucket, foodBucket]);
+    april.buckets = april.buckets.map((bucket) => bucket.id === 'b2'
+      ? {
+          ...bucket,
+          lineItems: bucket.lineItems.map((item) => item.id === 'li3'
+            ? { ...item, plannedAmountUsd: 800, plannedPaymentMethod: 'credit' as const }
+            : item),
+        }
+      : bucket);
+    april.transactions = [
+      {
+        id: 'citi',
+        amount: 1,
+        amountUsd: 500,
+        description: 'Date night',
+        date: '2026-04-03T12:00:00Z',
+        lineItemId: 'li3',
+        bucketId: 'b2',
+        isIncome: false,
+        paymentMethod: 'Citi Credit Card',
+      },
+      {
+        id: 'amex',
+        amount: 1,
+        amountUsd: 410,
+        description: 'Shows',
+        date: '2026-04-08T12:00:00Z',
+        lineItemId: 'li3',
+        bucketId: 'b2',
+        isIncome: false,
+        paymentMethod: 'Credit',
+        paymentAccount: 'Amex Gold',
+      },
+    ];
+    const may = makeBudget([incomeBucket, housingBucket]);
+    may.month = '2026-05';
+    may.buckets = may.buckets.map((bucket) => bucket.id === 'b1'
+      ? {
+          ...bucket,
+          lineItems: bucket.lineItems.map((item) => ({ ...item, plannedPaymentMethod: 'ach' as const })),
+        }
+      : bucket);
+
+    const ctx = buildBudgetContext('2026-04', april, btcPrice, '', undefined, undefined, {
+      allBudgets: [april, may],
+    });
+
+    const credit = ctx.payment_plan.find((entry) => entry.method === 'Credit');
+    expect(credit).toMatchObject({ planned_usd: 800, logged_usd: 910, remaining_usd: -110, over: true });
+    expect(credit?.cards).toEqual([
+      { name: 'Citi Credit Card', logged_usd: 500 },
+      { name: 'Amex Gold', logged_usd: 410 },
+    ]);
+    expect(credit?.transactions.map((tx) => tx.note)).toEqual(['Shows', 'Date night']);
+    expect(ctx.recent_transactions.find((tx) => tx.note === 'Date night')?.account_name).toBe('Citi Credit Card');
+    const restaurants = ctx.categories
+      .find((category) => category.name === 'Food')
+      ?.line_items.find((item) => item.name === 'Restaurants');
+    expect(restaurants?.planned_payment_method).toBe('Credit');
+    expect(ctx.other_months[0].payment_plan.find((entry) => entry.method === 'ACH')?.planned_usd).toBe(1500);
+  });
+
   it('includes evergreen context', () => {
     const budget = makeBudget([incomeBucket]);
     const ctx = buildBudgetContext('2026-04', budget, btcPrice, 'Save for Japan.');

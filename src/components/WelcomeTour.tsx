@@ -103,9 +103,9 @@ const TOUR_STEPS: TourStep[] = [
   {
     icon: CreditCard,
     iconColor: 'text-primary',
-    title: 'Payment Methods',
-    description: 'Track how you paid — credit card, cash, Lightning, etc. This helps you understand your spending patterns across different payment types.',
-    howTo: 'Open the hamburger menu → Budget Tools → Payment Methods. Add your common payment methods for quick selection when logging transactions.',
+    title: 'Plan How You\'ll Pay',
+    description: 'Give each line item a planned method: 🏦 ACH, 💵 Cash/Debit, 💳 Credit, ₿ Bitcoin, or 🔐 Savings. Breakdown splits the month by those plans and fills each slice as you log transactions, so you can see how much is headed for the credit card bill. Savings fills when you set money aside.',
+    howTo: 'On Home, tap the arrow beside a line item and pick a method. When you log a purchase, choose the same method. Older custom names you already saved still work and map onto these five.',
   },
   {
     icon: Wallet,

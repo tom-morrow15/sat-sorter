@@ -17,7 +17,9 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import type { Transaction, Bucket } from '@/lib/budgetTypes';
+import { transactionMethodOptions } from '@/lib/paymentMethods';
 import { getTransactionAssignments } from '@/lib/splitUtils';
+import { MethodGlyph } from './MethodGlyph';
 
 interface TransactionSearchFilterProps {
   transactions: Transaction[];
@@ -277,9 +279,12 @@ export function TransactionSearchFilter({
                <SelectContent>
                  <SelectItem value="all">All payment methods</SelectItem>
                  <SelectItem value="none">No payment method</SelectItem>
-                 {paymentMethods.map((method) => (
-                   <SelectItem key={method} value={method}>
-                     {method}
+                 {transactionMethodOptions(paymentMethods).map((method) => (
+                   <SelectItem key={method.value} value={method.value}>
+                     <span className="inline-flex items-center gap-2">
+                       {method.method && <MethodGlyph method={method.method} className="h-4 w-4 text-base" />}
+                       <span>{method.label}</span>
+                     </span>
                    </SelectItem>
                  ))}
                </SelectContent>
