@@ -2,7 +2,7 @@
 
 **Status**: Design Phase — Ready for Implementation  
 **Date**: August 27, 2026  
-**Owner**: Devin  
+**Owner**: tom-morrow15  
 **Related Docs**: `BUDGET_SYNC_STRATEGY.md`, `NOSTR_DIRECT_MESSAGES.md`, `NIP.md`
 
 ---
