@@ -16,7 +16,8 @@ import {
   refreshSnapshot,
   releaseQueuedJobs,
 } from '@/lib/budgetBackup/sync';
-import { patchBackupSnapshot } from '@/lib/budgetBackup/status';
+import { getBackupSnapshot, patchBackupSnapshot, subscribeBackup } from '@/lib/budgetBackup/status';
+import { toast } from '@/hooks/useToast';
 import type { Relay } from '@/contexts/AppContext';
 
 /**
@@ -36,6 +37,26 @@ export function BudgetBackupWorker() {
   const seededPubkey = useRef<string | null>(null);
   const announcedPubkey = useRef<string | null>(null);
   const canSign = Boolean(user?.pubkey && user.signer?.nip44 && user.signer.signEvent);
+
+  useEffect(() => {
+    let announced = '';
+    return subscribeBackup(() => {
+      const snap = getBackupSnapshot();
+      if (snap.state === 'synced' || snap.state === 'offline') {
+        announced = '';
+        return;
+      }
+      if (snap.state !== 'error' || !snap.lastError || !snap.canSync) return;
+      if (snap.lastError === announced) return;
+      announced = snap.lastError;
+      const notice = toast({
+        title: 'Backup needs attention',
+        description: snap.lastError,
+        variant: 'destructive',
+      });
+      window.setTimeout(() => notice.dismiss(), 4500);
+    });
+  }, []);
 
   useEffect(() => {
     const goOnline = () => setOnline(true);

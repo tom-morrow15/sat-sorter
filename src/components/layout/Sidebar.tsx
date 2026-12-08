@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Home, PieChart, Receipt, Wallet, MessageSquare, MapPin, Plus,
-  Bitcoin, Zap, Cloud, CloudOff, RefreshCw,
+  Bitcoin, Zap, Cloud, CloudOff,
 } from 'lucide-react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useBudget } from '@/hooks/useBudget';
 import { useBudgetAutoSave } from '@/hooks/useBudgetAutoSave';
+import { SyncCloudMark, useNavSync } from '@/components/layout/SyncCloudMark';
 import { BackupRestoreDialog } from '@/components/budget/BackupRestoreDialog';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useAddTransaction } from '@/components/budget/AddTransactionProvider';
@@ -24,7 +25,8 @@ export function Sidebar() {
   const { config } = useAppContext();
   const { openAddTransaction } = useAddTransaction() ?? {};
   const [backupOpen, setBackupOpen] = useState(false);
-  const { status: syncState, label: syncLabel, canAutoSave } = useBudgetAutoSave();
+  const { canAutoSave } = useBudgetAutoSave();
+  const navSync = useNavSync();
 
   const isActive = (path: string) => location.pathname === path;
   const hasBuckets = currentBudget.buckets.length > 0;
@@ -40,12 +42,13 @@ export function Sidebar() {
   ];
 
   const syncConfig = {
-    synced: { icon: Cloud, color: 'text-[hsl(var(--success))]', label: syncLabel },
-    pending: { icon: RefreshCw, color: 'text-primary', label: syncLabel },
-    error: { icon: CloudOff, color: 'text-destructive', label: syncLabel },
-    offline: { icon: CloudOff, color: 'text-white/40', label: syncLabel },
-  }[syncState];
+    synced: { icon: Cloud, color: 'text-[hsl(var(--success))]' },
+    pending: { icon: Cloud, color: 'text-primary' },
+    error: { icon: CloudOff, color: 'text-destructive' },
+    offline: { icon: CloudOff, color: 'text-white/40' },
+  }[navSync.state];
   const SyncIcon = syncConfig.icon;
+  const syncLabel = navSync.label;
 
   return (
     <aside className="hidden xl:flex fixed inset-y-0 left-0 z-40 w-64 flex-col bh-brand border-r border-[hsl(var(--brand-border))]">
@@ -109,12 +112,18 @@ export function Sidebar() {
           type="button"
           onClick={() => setBackupOpen(true)}
           aria-haspopup="dialog"
-          aria-label={`Backup and sync, ${syncConfig.label}`}
+          aria-label={`Backup and sync, ${syncLabel}`}
           className="flex items-center gap-2 text-[11px] font-mono"
         >
-          <SyncIcon className={cn('h-4 w-4', !user || !canAutoSave ? 'text-white/25' : syncConfig.color)} />
+          <SyncCloudMark
+            spinning={Boolean(user && canAutoSave && navSync.spinning)}
+            fraction={navSync.fraction}
+            className={cn('h-5 w-5', !user || !canAutoSave ? 'text-white/25' : syncConfig.color)}
+          >
+            <SyncIcon className="h-3.5 w-3.5" />
+          </SyncCloudMark>
           <span className={cn(!user || !canAutoSave ? 'text-white/25' : syncConfig.color)}>
-            {!user ? 'Offline' : !canAutoSave ? 'Offline' : syncConfig.label}
+            {!user ? 'Offline' : !canAutoSave ? 'Offline' : syncLabel}
           </span>
         </button>
       </div>

@@ -28,6 +28,7 @@ import { mergeImportedBudget } from '@/lib/budgetBackup/rules';
 import { MANIFEST_KEY } from '@/lib/budgetBackup/protocol';
 import type { BudgetState } from '@/lib/budgetTypes';
 import { downloadTextFile, nativeFileAccept } from '@/lib/nativeFiles';
+import { PartnerTransferBar } from '@/components/budget/ManagePartnersDialog';
 
 interface BackupRestoreDialogProps {
   open: boolean;
@@ -184,6 +185,7 @@ export function BackupRestoreDialog({ open, onOpenChange }: BackupRestoreDialogP
                 <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{snapshot.state}</span>
               </div>
 
+              <PartnerTransferBar />
               {snapshot.progress && (
                 <div className="space-y-1">
                   <p className="text-xs text-muted-foreground">
