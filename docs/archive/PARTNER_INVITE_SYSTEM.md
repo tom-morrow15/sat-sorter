@@ -60,7 +60,7 @@ This forces the **real conversation to happen first** - no silent sharing.
 **Partner's View:**
 ```
 Pending Budget Invites
-├─ From: devin (npub...)
+├─ From: the developer (npub...)
 │  Budget: April 2026
 │  Permission: Can Edit
 │  [Accept]  [Decline]

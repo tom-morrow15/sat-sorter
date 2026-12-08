@@ -30,6 +30,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { createEncryptedSerializer } from '@/lib/secureStorage';
 import { SAFE_DEFAULT_BUDGET_STATE } from '@/lib/budgetTypes';
 import type { BudgetState } from '@/lib/budgetTypes';
+import { downloadTextFile, nativeFileAccept } from '@/lib/nativeFiles';
 
 interface BackupRestoreDialogProps {
   open: boolean;
@@ -58,21 +59,23 @@ export function BackupRestoreDialog({ open, onOpenChange }: BackupRestoreDialogP
   const [localBudget, setLocalBudget] = useLocalStorage<BudgetState>('sat-sorter-budget', SAFE_DEFAULT_BUDGET_STATE, budgetSerializer);
 
   // Export to JSON file
-  const handleExport = () => {
+  const handleExport = async () => {
     // SECURITY: Warn the user if the export contains a budget nsec
     const hasBudgetKey = !!(localBudget as any)?.budgetKeypair?.budgetNsec;
+    const filename = `sat-sorter-backup-${new Date().toISOString().split('T')[0]}.json`;
 
-    const dataStr = JSON.stringify(localBudget, null, 2);
-    const dataBlob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(dataBlob);
-    
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `sat-sorter-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    try {
+      await downloadTextFile(filename, JSON.stringify(localBudget, null, 2), 'application/json');
+    } catch (error) {
+      const cancelled = error instanceof Error && /cancel/i.test(error.message);
+      if (cancelled) return;
+      toast({
+        title: 'Export failed',
+        description: error instanceof Error ? error.message : 'Could not save the backup file.',
+        variant: 'destructive',
+      });
+      return;
+    }
 
     toast({
       title: 'Backup exported',
@@ -292,7 +295,7 @@ export function BackupRestoreDialog({ open, onOpenChange }: BackupRestoreDialogP
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".json"
+                  accept={nativeFileAccept('.json', 'application/json,.json,text/plain')}
                   onChange={handleImport}
                   className="hidden"
                 />

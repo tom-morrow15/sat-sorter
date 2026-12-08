@@ -45,6 +45,7 @@ import { useNWCSync } from '@/hooks/useNWCSync';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useBitcoinPrice } from '@/hooks/useBitcoinPrice';
 import { categorizeMerchant } from '@/lib/merchantUtils';
+import { nativeFileAccept } from '@/lib/nativeFiles';
 
 interface DataSourcesDialogProps {
   open: boolean;
@@ -533,7 +534,7 @@ function CSVPanel({ onBack, onSuccess }: { onBack: () => void; onSuccess: () => 
         <input
           ref={fileInputRef}
           type="file"
-          accept=".csv"
+          accept={nativeFileAccept('.csv', 'text/csv,text/comma-separated-values,.csv,text/plain')}
           onChange={handleFileSelectForPreview}
           disabled={isProcessing}
           className="hidden"

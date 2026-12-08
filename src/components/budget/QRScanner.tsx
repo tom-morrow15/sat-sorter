@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { ensureCameraPermission } from '@/lib/nativeShell';
 
 interface QRScannerProps {
   open: boolean;
@@ -51,6 +52,12 @@ export function QRScanner({
     setError(null);
 
     try {
+      const allowed = await ensureCameraPermission();
+      if (!allowed) {
+        setError('Camera permission denied. Allow the camera for Sat Sorter in Android settings, then try again.');
+        return;
+      }
+
       // Get available cameras
       const devices = await Html5Qrcode.getCameras();
       if (devices.length === 0) {

@@ -22,6 +22,9 @@ import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useLoginActions } from '@/hooks/useLoginActions';
 import { cn } from '@/lib/utils';
 import { copyText } from '@/lib/browserCompat';
+import { downloadTextFile } from '@/lib/nativeFiles';
+import { isAndroidApp } from '@/lib/platform';
+import { toast } from '@/hooks/useToast';
 
 const MNEMONIC_WORDS = [4, 9, 12] as const;
 const STEPS = [1, 2, 3] as const;
@@ -68,6 +71,21 @@ export function CreateAccountFlow() {
 
   const mnemonicArray = mnemonic.split(' ');
   const nsec = keys.nsec;
+
+  const handleSaveNsecFile = async () => {
+    try {
+      const filename = `nostr-${location.hostname.replaceAll(/\./g, '-')}-${keys.npub.slice(5, 9)}.nsec.txt`;
+      await downloadTextFile(filename, nsec, 'text/plain; charset=utf-8');
+    } catch (error) {
+      const cancelled = error instanceof Error && /cancel/i.test(error.message);
+      if (cancelled) return;
+      toast({
+        title: 'Could not save the key file',
+        description: 'Copy the nsec and store it somewhere safe.',
+        variant: 'destructive',
+      });
+    }
+  };
 
   const handleCopyNsec = async () => {
     try {
@@ -292,6 +310,16 @@ export function CreateAccountFlow() {
                         <Copy className="h-4 w-4" />
                       )}
                     </Button>
+                    {isAndroidApp() && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleSaveNsecFile}
+                        className="shrink-0 h-auto"
+                      >
+                        Save file
+                      </Button>
+                    )}
                   </div>
                   <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 space-y-1.5">
                     <p className="text-xs text-destructive/80 font-medium">
