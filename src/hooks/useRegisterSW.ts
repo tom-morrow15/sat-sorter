@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { isNativeApp } from '@/lib/platform';
 
 export function useRegisterSW() {
   const [needRefresh, setNeedRefresh] = useState(false);
@@ -8,7 +9,9 @@ export function useRegisterSW() {
     // Register service worker if available (best-effort).
     // The project is a static Vite app; a real sw.js may or may not be present.
     // We still want to be able to react if one is added later.
-    if ('serviceWorker' in navigator) {
+    // The APK already contains the app shell. A service worker on
+    // https://localhost fights Capacitor's local server.
+    if (!isNativeApp() && 'serviceWorker' in navigator) {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
         .then((registration) => {

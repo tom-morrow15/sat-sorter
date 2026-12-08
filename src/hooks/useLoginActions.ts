@@ -1,5 +1,6 @@
 import { useNostr } from '@nostrify/react';
 import { NLogin, useNostrLogin } from '@nostrify/react/login';
+import { loginWithAmber } from '@/lib/amberSigner';
 
 // NOTE: This file should not be edited except for adding new login methods.
 
@@ -11,6 +12,12 @@ export function useLoginActions() {
     // Login with a Nostr secret key
     nsec(nsec: string): void {
       const login = NLogin.fromNsec(nsec);
+      addLogin(login);
+    },
+    // Login with a NIP-55 Android signer (Amber). The secret never enters this app.
+    async amber(): Promise<void> {
+      const { pubkey, packageName } = await loginWithAmber();
+      const login = new NLogin('x-amber', pubkey, { packageName });
       addLogin(login);
     },
     // Login with a NIP-46 "bunker://" URI

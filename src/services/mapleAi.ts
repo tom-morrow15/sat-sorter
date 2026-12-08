@@ -2,6 +2,7 @@
 // All data sent to Maple is anchored in exact USD values stored locally.
 
 import type { Bucket, Transaction, MonthlyBudget } from '@/lib/budgetTypes';
+import { isNativeApp } from '@/lib/platform';
 import { getLineItemUsdAmount } from '@/lib/budgetTypes';
 import { getTransactionAssignments } from '@/lib/splitUtils';
 import {
@@ -505,6 +506,9 @@ async function callMaple(
     requestBody.provider = { zdr: true };
   }
 
+  const unreachable = androidProxyHint(proxyUrl);
+  if (unreachable) throw new Error(unreachable);
+
   const url = getChatCompletionsUrl(proxyUrl);
 
   const response = await fetch(url, {
@@ -589,6 +593,9 @@ export async function testKey(
   model?: string
 ): Promise<{ ok: boolean; error?: string }> {
   try {
+    const unreachable = androidProxyHint(proxyUrl);
+    if (unreachable) return { ok: false, error: unreachable };
+
     const url = getChatCompletionsUrl(proxyUrl);
     const response = await fetch(url, {
       method: 'POST',
@@ -766,6 +773,14 @@ export function getBucketRemainingUsd(
 /**
  * Format a Maple API error into a user-facing message.
  */
+function androidProxyHint(proxyUrl: string): string | null {
+  if (!isNativeApp()) return null;
+  if (proxyUrl.startsWith('/')) {
+    return 'This Android app does not include the Umbrel Maple proxy. Use a cloud AI, or an address this phone can reach.';
+  }
+  return null;
+}
+
 export function getMapleErrorMessage(error: unknown): string {
   if (error instanceof Response) {
     if (error.status === 401) {

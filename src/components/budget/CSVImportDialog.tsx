@@ -41,6 +41,7 @@ import { parseCSVTransactions, type CSVParseResult } from '@/lib/csvImport';
 import { categorizeMerchant } from '@/lib/merchantUtils';
 import type { Transaction } from '@/lib/budgetTypes';
 import { cn } from '@/lib/utils';
+import { nativeFileAccept } from '@/lib/nativeFiles';
 
 interface CSVImportDialogProps {
   open: boolean;
@@ -302,7 +303,7 @@ export function CSVImportDialog({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,text/csv"
+            accept={nativeFileAccept('.csv,text/csv', 'text/csv,text/comma-separated-values,.csv,text/plain')}
             onChange={handleFileSelect}
             disabled={isProcessing}
             className="hidden"

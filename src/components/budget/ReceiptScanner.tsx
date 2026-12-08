@@ -11,6 +11,7 @@ import {
 import { useAISettings } from '@/hooks/useAISettings';
 import { useToast } from '@/hooks/useToast';
 import { compressImage, scanReceipt, getScanErrorMessage, type ReceiptData } from '@/services/receiptOcr';
+import { ensureCameraPermission } from '@/lib/nativeShell';
 
 interface ReceiptScannerProps {
   open: boolean;
@@ -104,6 +105,9 @@ export function ReceiptScanner({ open, onOpenChange, onScanComplete }: ReceiptSc
       setError(null);
       setPreview(null);
       setIsScanning(false);
+      if (v) {
+        ensureCameraPermission().catch(() => {});
+      }
       onOpenChange(v);
     }}>
       <DialogContent className="sm:max-w-[400px]">

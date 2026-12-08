@@ -11,6 +11,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useLoginActions } from '@/hooks/useLoginActions';
 import { DialogTitle } from '@radix-ui/react-dialog';
+import { AmberSignInButton } from '@/components/auth/AmberSignInButton';
+import { isAndroidApp } from '@/lib/platform';
+import { nativeFileAccept } from '@/lib/nativeFiles';
 
 interface LoginDialogProps {
   isOpen: boolean;
@@ -224,7 +227,7 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ isOpen, onClose, onLogin }) =
 
             <input
               type="file"
-              accept=".txt"
+              accept={nativeFileAccept('.txt', 'text/plain,.txt,*/*')}
               className="hidden"
               ref={fileInputRef}
               onChange={handleFileUpload}
@@ -298,6 +301,16 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ isOpen, onClose, onLogin }) =
         </div>
 
         <div className='px-6 pb-6 space-y-4 overflow-y-auto'>
+          {isAndroidApp() && !hasExtension && (
+            <AmberSignInButton
+              disabled={isLoading}
+              onSuccess={() => {
+                onLogin();
+                onClose();
+              }}
+            />
+          )}
+
           {/* Extension Login Button - shown if extension is available */}
           {hasExtension && (
             <div className="space-y-4">

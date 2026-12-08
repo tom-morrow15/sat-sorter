@@ -11,6 +11,8 @@ import { parseKeyInput, encryptSecretKey } from '@/utils/nostrAuth';
 import { saveSession, generateSessionPassword } from '@/utils/sessionStore';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useLoginActions } from '@/hooks/useLoginActions';
+import { AmberSignInButton } from '@/components/auth/AmberSignInButton';
+import { isAndroidApp } from '@/lib/platform';
 
 export function SignInScreen() {
   const navigate = useNavigate();
@@ -172,6 +174,20 @@ export function SignInScreen() {
             </p>
           </div>
 
+          {isAndroidApp() && !hasExtension && (
+            <div className="space-y-4 mb-6">
+              <AmberSignInButton
+                disabled={isSubmitting}
+                onSuccess={() => navigate('/home', { replace: true })}
+              />
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-border" />
+                <span className="text-xs text-muted-foreground font-medium">or use a key</span>
+                <div className="flex-1 h-px bg-border" />
+              </div>
+            </div>
+          )}
+
           {/* ─── Extension login (primary if available) ─── */}
           {hasExtension && (
             <div className="space-y-3 animate-slide-in-up" style={{ animationDelay: '0.15s', animationFillMode: 'both' }}>
@@ -263,7 +279,20 @@ export function SignInScreen() {
             </div>
 
             {/* Extension recommendation (shown when no extension detected) */}
-            {!hasExtension && (
+            {!hasExtension && isAndroidApp() && (
+              <div className="rounded-xl border bg-card p-4">
+                <div className="flex items-start gap-3">
+                  <Shield className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p className="text-sm text-foreground font-medium">Browser extensions are not in this app.</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      NIP-07 extensions such as Alby only run in a desktop browser. On Android, sign in with Amber, paste your key, or connect a bunker. A new account can be created on the next screen.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+            {!hasExtension && !isAndroidApp() && (
               <div className="rounded-xl border bg-card p-4">
                 <div className="flex items-start gap-3">
                   <ExternalLink className="h-5 w-5 text-primary shrink-0 mt-0.5" />

@@ -2,6 +2,7 @@ import { type NLoginType, NUser, useNostrLogin } from '@nostrify/react/login';
 import { useNostr } from '@nostrify/react';
 import { useCallback, useMemo } from 'react';
 
+import { AmberSigner, AMBER_PACKAGE } from '@/lib/amberSigner';
 import { useAuthor } from './useAuthor.ts';
 
 export function useCurrentUser() {
@@ -16,7 +17,12 @@ export function useCurrentUser() {
         return NUser.fromBunkerLogin(login, nostr);
       case 'extension': // Nostr login with NIP-07 browser extension
         return NUser.fromExtensionLogin(login);
-      // Other login types can be defined here
+      case 'x-amber': { // NIP-55 signer app on Android
+        const packageName = typeof login.data?.packageName === 'string'
+          ? login.data.packageName
+          : AMBER_PACKAGE;
+        return new NUser(login.type, login.pubkey, new AmberSigner(login.pubkey, packageName));
+      }
       default:
         throw new Error(`Unsupported login type: ${login.type}`);
     }

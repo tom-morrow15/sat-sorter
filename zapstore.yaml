@@ -1,0 +1,17 @@
+repository: https://github.com/tom-morrow15/sat-sorter
+name: Sat Sorter
+summary: Zero-based budgeting on a Bitcoin standard.
+description: |
+  Give every sat a job. Sat Sorter is a private budget app. Budgets are encrypted
+  with NIP-44 and sync over Nostr. Sign in with Amber, a bunker, or a key you hold.
+website: https://satsorter.com
+license: MIT
+tags:
+  - finance
+  - bitcoin
+icon: public/icons/icon-512.png
+supported_nips:
+  - "07"
+  - "44"
+  - "46"
+  - "55"

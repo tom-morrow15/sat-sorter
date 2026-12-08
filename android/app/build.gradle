@@ -1,0 +1,103 @@
+apply plugin: 'com.android.application'
+
+// versionName tracks package.json. versionCode is major*10000 + minor*100 + patch
+// (1.1.0 -> 10100). SAT_SORTER_VERSION_CODE overrides it when a rebuild must
+// ship a higher code without a version bump. Zapstore rejects an equal or lower code.
+def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
+def versionParts = pkg.version.toString().tokenize('.')
+def versionMajor = (versionParts[0] ?: '0') as int
+def versionMinor = (versionParts.size() > 1 ? versionParts[1] : '0') as int
+def versionPatch = ((versionParts.size() > 2 ? versionParts[2] : '0').tokenize('-')[0]) as int
+def computedVersionCode = versionMajor * 10000 + versionMinor * 100 + versionPatch
+def envVersionCode = System.getenv('SAT_SORTER_VERSION_CODE')
+def appVersionCode = envVersionCode ? envVersionCode.toInteger() : computedVersionCode
+def appVersionName = pkg.version.toString()
+
+// Release signing is optional. Debug builds use the Android debug keystore.
+// Provide either environment variables or android/keystore.properties (gitignored).
+// Paths in keystore.properties are relative to the android/ directory, or absolute.
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def releaseStorePath = System.getenv('SAT_SORTER_KEYSTORE') ?: keystoreProps.getProperty('storeFile')
+def releaseStorePassword = System.getenv('SAT_SORTER_KEYSTORE_PASSWORD') ?: keystoreProps.getProperty('storePassword')
+def releaseKeyAlias = System.getenv('SAT_SORTER_KEY_ALIAS') ?: keystoreProps.getProperty('keyAlias')
+def releaseKeyPassword = System.getenv('SAT_SORTER_KEY_PASSWORD') ?: keystoreProps.getProperty('keyPassword')
+def hasReleaseKeystore = releaseStorePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace "com.satsorter.app"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.satsorter.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode appVersionCode
+        versionName appVersionName
+        // Universal APK: arm64-v8a is required by Zapstore, x86_64 runs in the emulator.
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+        }
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                storeFile rootProject.file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                // v2 and v3 are required for a later key-rotation lineage.
+                // v1 stays on because minSdk is 23 (Android 6 cannot verify v2).
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

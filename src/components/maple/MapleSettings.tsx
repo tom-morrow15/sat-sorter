@@ -18,6 +18,7 @@ import { useAISettings, PROVIDER_DEFAULTS, type AiConnection } from '@/hooks/use
 import { useToast } from '@/hooks/useToast';
 import { testKey, MAPLE_MODELS_FALLBACK } from '@/services/mapleAi';
 import { cn } from '@/lib/utils';
+import { isNativeApp } from '@/lib/platform';
 
 type Host = 'cloud' | 'local';
 type View =
@@ -181,6 +182,11 @@ export function MapleSettings() {
           <p className="text-sm text-muted-foreground">
             Add the AIs you want Budget Buddy to use. You can add more than one, then pick which one to talk to in the chat.
           </p>
+          {isNativeApp() && (
+            <p className="text-xs text-muted-foreground rounded-xl border border-dashed p-3">
+              The Android app has no Umbrel Maple proxy. Cloud Maple and other internet AIs still work when that server accepts this app. A server that only answers satsorter.com or a home server this phone cannot reach will fail, and the rest of the budget keeps working.
+            </p>
+          )}
           {rows.length === 0 ? (
             <p className="text-sm rounded-xl border border-dashed p-4 text-muted-foreground">No AI added yet.</p>
           ) : (

@@ -35,3 +35,16 @@ yarn.lock
 # Local Netlify folder
 .netlify
 .wrangler/
+
+# Source images used to regenerate Android icons. The generated files live in android/.
+assets/
+
+# Android release secrets and local SDK path. Debug builds need none of these.
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
+android/.gradle/
+android/app/build/
+android/build/
+android/captures/
