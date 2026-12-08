@@ -9,12 +9,22 @@ import {
   transactionUsd,
   lineItemSpentUsd,
 } from '@/lib/budgetSelectors';
+import {
+  accountNameForTransaction,
+  creditCardTotals,
+  derivePaymentMethodBreakdown,
+  methodById,
+  readPlannedMethod,
+  transactionsForPaymentMethod,
+  UNSPECIFIED_CARD,
+} from '@/lib/paymentMethods';
 
 export interface BudgetLineItemContext {
   name: string;
   budgeted_usd: number;
   spent_usd: number;
   remaining_usd: number;
+  planned_payment_method?: string;
 }
 
 export interface BudgetCategoryContext {
@@ -33,8 +43,29 @@ export interface BudgetTransactionContext {
   date: string;
   income?: boolean;
   payment_method?: string;
+  account_name?: string;
   logged_by?: 'budget partner';
   splits?: { line_item: string; amount_usd: number }[];
+}
+
+export interface PaymentPlanTransactionContext {
+  date: string;
+  note: string;
+  category: string;
+  amount_usd: number;
+  payment_method?: string;
+  account_name?: string;
+}
+
+export interface PaymentPlanMethodContext {
+  method: string;
+  planned_usd: number;
+  logged_usd: number;
+  remaining_usd: number;
+  over: boolean;
+  transactions: PaymentPlanTransactionContext[];
+  /** Credit only. Spend grouped by card, with "Unspecified card" when unnamed. */
+  cards?: { name: string; logged_usd: number }[];
 }
 
 export interface BudgetMonthContext {
@@ -47,6 +78,7 @@ export interface BudgetMonthContext {
   income_items: { name: string; budgeted_usd: number }[];
   categories: BudgetCategoryContext[];
   transactions: BudgetTransactionContext[];
+  payment_plan: PaymentPlanMethodContext[];
 }
 
 export interface BudgetContext {
@@ -60,6 +92,8 @@ export interface BudgetContext {
   income_items: { name: string; budgeted_usd: number }[];
   categories: BudgetCategoryContext[];
   recent_transactions: BudgetTransactionContext[];
+  /** Planned versus logged for each payment method in the open month. */
+  payment_plan: PaymentPlanMethodContext[];
   /** Every other saved month, past and future, with its plan and transactions. */
   other_months: BudgetMonthContext[];
   payment_methods: string[];
@@ -151,6 +185,8 @@ function transactionsFor(budget: MonthlyBudget, btcPrice: number): BudgetTransac
       };
       if (t.isIncome) row.income = true;
       if (t.paymentMethod) row.payment_method = t.paymentMethod;
+      const accountName = accountNameForTransaction(t);
+      if (accountName) row.account_name = accountName;
       if (t.partnerPubkey) row.logged_by = 'budget partner';
       if (splits) row.splits = splits;
       return row;
@@ -167,12 +203,19 @@ function monthContext(budget: MonthlyBudget, btcPrice: number): BudgetMonthConte
       spent_usd: bucket.spentUsd,
       remaining_usd: bucket.remainingUsd,
       percent_used: Math.min(100, bucket.percentUsed),
-      line_items: bucket.lineItems.map((li) => ({
-        name: li.name,
-        budgeted_usd: li.budgetedUsd,
-        spent_usd: li.spentUsd,
-        remaining_usd: li.remainingUsd,
-      })),
+      line_items: bucket.lineItems.map((li) => {
+        const source = budget.buckets
+          .find((item) => item.id === bucket.id)
+          ?.lineItems.find((item) => item.id === li.id);
+        const planned = readPlannedMethod(source?.plannedPaymentMethod);
+        return {
+          name: li.name,
+          budgeted_usd: li.budgetedUsd,
+          spent_usd: li.spentUsd,
+          remaining_usd: li.remainingUsd,
+          ...(planned ? { planned_payment_method: methodById(planned).label } : {}),
+        };
+      }),
     }))
     .sort((a, b) => b.budgeted_usd - a.budgeted_usd);
 
@@ -188,7 +231,36 @@ function monthContext(budget: MonthlyBudget, btcPrice: number): BudgetMonthConte
     ),
     categories,
     transactions: transactionsFor(budget, btcPrice),
+    payment_plan: paymentPlanFor(budget, btcPrice),
   };
+}
+
+function paymentPlanFor(budget: MonthlyBudget, btcPrice: number): PaymentPlanMethodContext[] {
+  return derivePaymentMethodBreakdown(budget, btcPrice).map((slice) => {
+    const rows = transactionsForPaymentMethod(budget, slice.id, btcPrice);
+    const entry: PaymentPlanMethodContext = {
+      method: slice.label,
+      planned_usd: slice.plannedUsd,
+      logged_usd: slice.spentUsd,
+      remaining_usd: slice.remainingUsd,
+      over: slice.isOver,
+      transactions: rows.map((row) => ({
+        date: row.date ? row.date.split('T')[0] : '',
+        note: row.description,
+        category: row.category,
+        amount_usd: row.amountUsd,
+        ...(row.methodName ? { payment_method: row.methodName } : {}),
+        ...(row.accountName ? { account_name: row.accountName } : {}),
+      })),
+    };
+    if (slice.id === 'credit') {
+      entry.cards = creditCardTotals(rows).map((card) => ({
+        name: card.name,
+        logged_usd: card.loggedUsd,
+      }));
+    }
+    return entry;
+  });
 }
 
 /**
@@ -230,6 +302,7 @@ export function buildBudgetContext(
     income_items: current.income_items,
     categories: current.categories,
     recent_transactions: current.transactions,
+    payment_plan: current.payment_plan,
     other_months,
     payment_methods: options?.paymentMethods || [],
     user_evergreen_context: evergreenContext.trim(),
@@ -248,7 +321,10 @@ const CHAT_SYSTEM_PROMPT = `You are Budget Buddy inside Sat Sorter. Your name is
 The context is the user's whole saved budget, not just a summary of the open month.
 - "month" is the month they are looking at right now. Its income, categories, line items, and transactions are at the top level.
 - "other_months" is every other month they have saved, including months they have planned ahead. Each one has the same income, categories, line items, and transactions.
-- Transactions include income and spending, the line item they were assigned to, a split breakdown when one exists, the payment method when they recorded one, and "logged_by": "budget partner" when the other person entered it.
+- Transactions include income and spending, the line item they were assigned to, a split breakdown when one exists, the payment method when they recorded one, "account_name" when a specific card or account was recorded, and "logged_by": "budget partner" when the other person entered it.
+- "payment_plan" is how the open month is planned to be paid, and each month in "other_months" has its own. Each entry is ACH, Cash/Debit, Credit, Bitcoin, Savings, or Not set, with planned_usd, logged_usd, remaining_usd (negative when over plan), and the transactions logged with that method. A line item's "planned_payment_method" is the same choice.
+- Credit's "cards" list groups what was logged by card or account. Use it to answer which card the money went on. A charge with no card name is "${UNSPECIFIED_CARD}". An older transaction saved as "Citi Credit Card", "Visa", or "Amex" uses that text as the card name.
+- Savings in payment_plan is money set aside, not spending.
 - "payment_methods" is the list of ways they pay.
 - "left_to_assign_usd" is income that has not been given a job yet.
 - Bitcoin holdings and nearby Bitcoin merchants are included when the user has them.

@@ -303,4 +303,30 @@ describe('budget thread', () => {
     const budgets = applyNotes(base, notes);
     expect(budgets[0].buckets[0].lineItems[0].plannedPaymentMethod).toBe('ach');
   });
+
+  it('publishes a transaction note when only the card name changes', () => {
+    const tx = {
+      id: 'dinner',
+      amount: 5000,
+      amountUsd: 50,
+      description: 'Dinner',
+      date: '2026-12-03',
+      lineItemId: 'food',
+      bucketId: 'spend',
+      isIncome: false,
+      paymentMethod: 'Credit',
+    };
+    const base: MonthlyBudget[] = [{
+      id: '2026-12',
+      month: '2026-12',
+      buckets: [],
+      transactions: [tx],
+    }];
+    const local: MonthlyBudget[] = [{
+      ...base[0],
+      transactions: [{ ...tx, paymentAccount: 'Citi Double Cash' }],
+    }];
+    const notes = diffAgainstBase(base, local, OWNER, 'home', 10);
+    expect(notes.find((item) => item.entity === 'transaction')?.transaction?.paymentAccount).toBe('Citi Double Cash');
+  });
 });

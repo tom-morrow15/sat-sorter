@@ -1,5 +1,6 @@
-import type { Bucket, LineItem, MonthlyBudget, PlannedPaymentMethod } from './budgetTypes';
+import type { Bucket, LineItem, MonthlyBudget, PlannedPaymentMethod, Transaction } from './budgetTypes';
 import { lineItemBudgetedUsd, roundUsd, transactionUsd } from './budgetSelectors';
+import { getTransactionAssignments } from './splitUtils';
 
 /**
  * The five ways a household plans to pay. `storedValue` is what a new
@@ -253,4 +254,95 @@ export function paymentGaugeModel(slices: PaymentMethodSlice[]): {
       fill: slice.plannedUsd > 0 ? slice.spentUsd / slice.plannedUsd : 1,
     }));
   return { totalPlannedUsd, totalLoggedUsd, segments };
+}
+
+/** Names that mean the method itself, not a specific card or account. */
+const GENERIC_METHOD_NAMES = new Set<string>([
+  'none',
+  'no payment method',
+  'cash',
+  'debit',
+  'debit card',
+  'credit card',
+  'btc',
+  'bank',
+  'checking',
+  ...PLANNED_PAYMENT_METHODS.flatMap((method) => [
+    method.id,
+    method.label.toLowerCase(),
+    method.storedValue.toLowerCase(),
+  ]),
+]);
+
+/**
+ * The specific card or account for a transaction.
+ * An explicit paymentAccount wins. Otherwise a legacy free-text method such as
+ * "Citi Credit Card" or "Visa" is the name. Canonical labels stay unnamed.
+ */
+export function accountNameForTransaction(tx: Pick<Transaction, 'paymentMethod' | 'paymentAccount'>): string | undefined {
+  const explicit = tx.paymentAccount?.trim();
+  if (explicit) return explicit;
+  const method = tx.paymentMethod?.trim();
+  if (!method || GENERIC_METHOD_NAMES.has(method.toLowerCase())) return undefined;
+  return method;
+}
+
+export interface MethodTransactionRow {
+  id: string;
+  date: string;
+  description: string;
+  category: string;
+  amountUsd: number;
+  /** Stored payment-method text. Empty when the transaction has none. */
+  methodName: string;
+  accountName?: string;
+}
+
+function categoryLabel(budget: MonthlyBudget, tx: Transaction): string {
+  const labelFor = (bucketId: string, lineItemId: string) => {
+    const bucket = (budget.buckets || []).find((item) => item.id === bucketId);
+    const line = bucket?.lineItems.find((item) => item.id === lineItemId);
+    if (bucket && line) return `${bucket.name} · ${line.name}`;
+    return line?.name || bucket?.name || 'Unassigned';
+  };
+  const assignments = getTransactionAssignments(tx);
+  if (assignments.length === 0) return 'Unassigned';
+  if (assignments.length === 1) return labelFor(assignments[0].bucketId, assignments[0].lineItemId);
+  return assignments.map((item) => labelFor(item.bucketId, item.lineItemId)).join(', ');
+}
+
+/** Expense transactions whose payment method maps to this group, newest first. */
+export function transactionsForPaymentMethod(
+  budget: MonthlyBudget,
+  methodId: PlannedPaymentMethod | 'unset',
+  btcPrice: number,
+): MethodTransactionRow[] {
+  return (budget.transactions || [])
+    .filter((tx) => !tx.isIncome && (resolvePaymentGroup(tx.paymentMethod) ?? 'unset') === methodId)
+    .map((tx) => ({
+      id: tx.id,
+      date: tx.date || '',
+      description: tx.description?.trim() || 'No description',
+      category: categoryLabel(budget, tx),
+      amountUsd: transactionUsd(tx, btcPrice),
+      methodName: tx.paymentMethod?.trim() || '',
+      accountName: accountNameForTransaction(tx),
+    }))
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+export const UNSPECIFIED_CARD = 'Unspecified card';
+
+/** Credit charges grouped by card or account name. */
+export function creditCardTotals(
+  rows: Array<Pick<MethodTransactionRow, 'accountName' | 'amountUsd'>>,
+): Array<{ name: string; loggedUsd: number }> {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const name = row.accountName || UNSPECIFIED_CARD;
+    totals.set(name, (totals.get(name) || 0) + row.amountUsd);
+  }
+  return [...totals.entries()]
+    .map(([name, loggedUsd]) => ({ name, loggedUsd: roundUsd(loggedUsd) }))
+    .sort((a, b) => b.loggedUsd - a.loggedUsd || a.name.localeCompare(b.name));
 }

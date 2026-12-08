@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultBuckets, normalizeBudgetState, type MonthlyBudget } from './budgetTypes';
 import {
+  accountNameForTransaction,
+  creditCardTotals,
   derivePaymentMethodBreakdown,
   patchLineItem,
   paymentGaugeModel,
@@ -9,6 +11,8 @@ import {
   starterPaymentChoices,
   suggestPlannedMethod,
   transactionMethodOptions,
+  transactionsForPaymentMethod,
+  UNSPECIFIED_CARD,
 } from './paymentMethods';
 
 describe('resolvePaymentGroup', () => {
@@ -172,6 +176,53 @@ describe('derivePaymentMethodBreakdown', () => {
     expect(model.totalPlannedUsd).toBe(0);
     expect(model.segments.every((segment) => segment.fill === 1)).toBe(true);
     expect(model.segments.find((segment) => segment.id === 'credit')?.value).toBe(910);
+  });
+});
+
+describe('account names', () => {
+  it('keeps a legacy card name and prefers an explicit account', () => {
+    expect(accountNameForTransaction({ paymentMethod: 'Citi Credit Card' })).toBe('Citi Credit Card');
+    expect(accountNameForTransaction({ paymentMethod: 'Visa' })).toBe('Visa');
+    expect(accountNameForTransaction({ paymentMethod: 'Amex' })).toBe('Amex');
+    expect(accountNameForTransaction({ paymentMethod: 'Credit' })).toBeUndefined();
+    expect(accountNameForTransaction({ paymentMethod: 'Cash/Debit' })).toBeUndefined();
+    expect(accountNameForTransaction({
+      paymentMethod: 'Credit',
+      paymentAccount: 'Citi Double Cash',
+    })).toBe('Citi Double Cash');
+  });
+
+  it('lists credit transactions and groups them by card', () => {
+    const budget: MonthlyBudget = {
+      id: 'm',
+      month: '2026-12',
+      buckets: [{
+        id: 'food',
+        name: 'Food',
+        color: '#000',
+        icon: 'utensils',
+        isIncome: false,
+        order: 0,
+        lineItems: [
+          { id: 'night', name: 'Date night', plannedAmount: 0, plannedAmountUsd: 800, order: 0, plannedPaymentMethod: 'credit' },
+        ],
+      }],
+      transactions: [
+        { id: 'citi', amount: 1, amountUsd: 500, description: 'Date night', date: '2026-12-03', lineItemId: 'night', bucketId: 'food', isIncome: false, paymentMethod: 'Citi Credit Card' },
+        { id: 'amex', amount: 1, amountUsd: 200, description: 'Tickets', date: '2026-12-04', lineItemId: 'night', bucketId: 'food', isIncome: false, paymentMethod: 'Credit', paymentAccount: 'Amex Gold' },
+        { id: 'plain', amount: 1, amountUsd: 210, description: 'Subscriptions', date: '2026-12-05', lineItemId: 'night', bucketId: 'food', isIncome: false, paymentMethod: 'Credit' },
+        { id: 'pay', amount: 1, amountUsd: 3000, description: 'Paycheck', date: '2026-12-01', lineItemId: null, bucketId: null, isIncome: true, paymentMethod: 'Credit' },
+      ],
+    };
+    const rows = transactionsForPaymentMethod(budget, 'credit', 100_000);
+    expect(rows.map((row) => row.id)).toEqual(['plain', 'amex', 'citi']);
+    expect(rows[0].category).toBe('Food · Date night');
+    expect(creditCardTotals(rows)).toEqual([
+      { name: 'Citi Credit Card', loggedUsd: 500 },
+      { name: UNSPECIFIED_CARD, loggedUsd: 210 },
+      { name: 'Amex Gold', loggedUsd: 200 },
+    ]);
+    expect(transactionsForPaymentMethod(budget, 'ach', 100_000)).toEqual([]);
   });
 });
 

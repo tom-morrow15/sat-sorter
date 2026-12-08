@@ -6,7 +6,7 @@ import {
   TrendingUp, TrendingDown, Minus, type LucideIcon,
 } from 'lucide-react';
 import { BudgetHeader } from '@/components/budget/BudgetHeader';
-import { MethodGlyph } from '@/components/budget/MethodGlyph';
+import { PaymentMethodBreakdown } from '@/components/budget/PaymentMethodBreakdown';
 import { SpendingGauge } from '@/components/budget/SpendingGauge';
 import { WalletModalControlled } from '@/components/budget/WalletModalControlled';
 import { useBudget } from '@/hooks/useBudget';
@@ -15,7 +15,6 @@ import { derivePaymentMethodBreakdown, paymentGaugeModel } from '@/lib/paymentMe
 import { formatSats, usdToSats } from '@/hooks/useBitcoinPrice';
 import { useBitcoinPrice } from '@/hooks/useBitcoinPrice';
 import { formatMonth } from '@/lib/budgetTypes';
-import { cn } from '@/lib/utils';
 
 const iconMap: Record<string, LucideIcon> = {
   home: Home, car: Car, utensils: Utensils, heart: Heart, 'piggy-bank': PiggyBank,
@@ -171,54 +170,12 @@ export default function SpendingBreakdownPage() {
               </div>
 
               <h2 className="bh-caption text-muted-foreground text-left mt-1 mb-1">Planned vs logged</h2>
-              <ul className="divide-y divide-border">
-                {paymentSlices.map((slice) => {
-                  const planned = toDisplay(slice.plannedUsd);
-                  const logged = toDisplay(slice.spentUsd);
-                  const gap = toDisplay(Math.abs(slice.remainingUsd));
-                  const percent = slice.plannedUsd > 0
-                    ? Math.min(100, Math.round((slice.spentUsd / slice.plannedUsd) * 100))
-                    : slice.spentUsd > 0 ? 100 : 0;
-                  return (
-                    <li key={slice.id} className="py-3">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          aria-hidden
-                          className="h-8 w-1 rounded-sm shrink-0"
-                          style={{ backgroundColor: slice.color }}
-                        />
-                        <MethodGlyph method={slice.id} className="h-5 w-5 text-lg shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium truncate">{slice.label}</p>
-                          <p className="font-mono text-[11px] text-muted-foreground mt-0.5">
-                            {planned.label} planned
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className={cn('font-mono text-sm', slice.isOver && 'text-destructive')}>
-                            {logged.label}
-                          </p>
-                          <p className={cn(
-                            'font-mono text-[11px] mt-0.5',
-                            slice.isOver ? 'text-destructive' : 'text-muted-foreground',
-                          )}>
-                            {slice.isOver ? `${gap.label} over` : `${gap.label} left`}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="mt-2 ml-[1.65rem] h-1 bh-track">
-                        <div
-                          className="h-full bh-fill"
-                          style={{
-                            width: `${percent}%`,
-                            backgroundColor: slice.isOver ? 'hsl(var(--destructive))' : slice.color,
-                          }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              <PaymentMethodBreakdown
+                slices={paymentSlices}
+                budget={currentBudget}
+                btcPrice={btcPrice}
+                formatMoney={(usd) => toDisplay(usd).label}
+              />
               <p className="text-[11px] leading-relaxed text-muted-foreground pt-2">
                 Savings fills when you log a transfer with that method. That money is set aside, and the slice still shows planned versus logged.
               </p>

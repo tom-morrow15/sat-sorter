@@ -247,6 +247,7 @@ function sameTx(a: Transaction, b: Transaction): boolean {
     && a.partnerPubkey === b.partnerPubkey
     && a.btcPriceAtEntry === b.btcPriceAtEntry
     && a.paymentMethod === b.paymentMethod
+    && a.paymentAccount === b.paymentAccount
     && JSON.stringify(a.splits || []) === JSON.stringify(b.splits || []);
 }
 

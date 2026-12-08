@@ -22,7 +22,7 @@ import { useAISettings } from '@/hooks/useAISettings';
 import { useToast } from '@/hooks/useToast';
 import { createSplit, getTotalFromSplits } from '@/lib/splitUtils';
 import { ReceiptScanner } from './ReceiptScanner';
-import { PaymentMethodSelect } from './PaymentMethodSelect';
+import { PaymentAccountField, PaymentMethodSelect } from './PaymentMethodSelect';
 import { findCategory } from '@/services/mapleAi';
 import type { ReceiptData } from '@/services/receiptOcr';
 import type { Bucket, Transaction, TransactionSplit } from '@/lib/budgetTypes';
@@ -86,6 +86,7 @@ export function AddTransactionDialog({
   const [description, setDescription] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('');
+  const [paymentAccount, setPaymentAccount] = useState('');
 
   // --- Step 2 fields: category assignments ---
   // Each assignment row has: bucketId, lineItemId, amountUsd
@@ -105,6 +106,7 @@ export function AddTransactionDialog({
       setDescription('');
       setAmountInput('');
       setSelectedPaymentMethod('');
+      setPaymentAccount('');
       // Start with one empty assignment row, pre-filled with the default bucket
       setAssignments([{
         id: randomUUID(),
@@ -225,6 +227,9 @@ export function AddTransactionDialog({
       isIncome,
       source: 'manual',
       paymentMethod: selectedPaymentMethod && selectedPaymentMethod !== 'none' ? selectedPaymentMethod : undefined,
+      paymentAccount: selectedPaymentMethod && selectedPaymentMethod !== 'none' && paymentAccount.trim()
+        ? paymentAccount.trim()
+        : undefined,
     };
 
     // Store USD amount as source of truth
@@ -562,8 +567,16 @@ export function AddTransactionDialog({
             <Label>Payment Method <span className="text-muted-foreground font-normal">(optional)</span></Label>
             <PaymentMethodSelect
               value={selectedPaymentMethod}
-              onValueChange={setSelectedPaymentMethod}
+              onValueChange={(value) => {
+                setSelectedPaymentMethod(value);
+                if (!value || value === 'none') setPaymentAccount('');
+              }}
               customMethods={paymentMethods}
+            />
+            <PaymentAccountField
+              methodValue={selectedPaymentMethod}
+              value={paymentAccount}
+              onChange={setPaymentAccount}
             />
           </div>
         </div>

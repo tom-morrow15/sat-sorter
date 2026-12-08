@@ -1,3 +1,5 @@
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -6,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { transactionMethodOptions } from '@/lib/paymentMethods';
+import { resolvePaymentGroup, transactionMethodOptions } from '@/lib/paymentMethods';
 import { MethodGlyph } from './MethodGlyph';
 
 interface PaymentMethodSelectProps {
@@ -56,5 +58,38 @@ export function PaymentMethodSelect({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/**
+ * Optional card or account name. Shown once a method is chosen, and labeled
+ * as a card when that method is credit.
+ */
+export function PaymentAccountField({
+  methodValue,
+  value,
+  onChange,
+}: {
+  methodValue: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const group = resolvePaymentGroup(methodValue);
+  if (!methodValue || methodValue === 'none' || !group) return null;
+  const credit = group === 'credit';
+  return (
+    <div className="space-y-2">
+      <Label>
+        {credit ? 'Card name' : 'Account name'}{' '}
+        <span className="text-muted-foreground font-normal">(optional)</span>
+      </Label>
+      <Input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={credit ? 'Citi Double Cash' : 'Joint checking'}
+        maxLength={60}
+        aria-label={credit ? 'Card name' : 'Account name'}
+      />
+    </div>
   );
 }
