@@ -40,8 +40,7 @@ Sat Sorter is deployed to [satsorter.com](https://satsorter.com) via Netlify.
 The primary repository lives on **Nostr** (signed, censorship-resistant, no
 central authority) and is mirrored to GitHub for accessibility:
 
-- Nostr: `nostr://devin@primal.net/sat-sorter` — browse at
-  [NostrHub](https://nostrhub.io/devin@primal.net/sat-sorter)
+- Nostr: `nostr://npub1acu2u940prfg429x4axskgu2e5auvjx4y6ejme8y8t4ns4tz82pqs5l3q0/git.shakespeare.diy/sat-sorter`
 
 ## License
 
