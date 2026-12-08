@@ -59,7 +59,7 @@ Uninstalling the debug build later does not remove a release build, because they
 
 ## Release keystore
 
-Devin creates this himself, on a machine he controls. This repo does not contain a keystore, an nsec, or a password. Lose the keystore and you cannot publish an update to the same Zapstore app. Keep at least two offline copies (an encrypted disk and a second place that is not the same disk). Do not email it, do not put it in GitHub, and do not paste it into CI unless you later choose to.
+The developer creates this on a machine they control. This repo does not contain a keystore, an nsec, or a password. Lose the keystore and you cannot publish an update to the same Zapstore app. Keep at least two offline copies (an encrypted disk and a second place that is not the same disk). Do not email it, do not put it in GitHub, and do not paste it into CI unless you later choose to.
 
 ```bash
 keytool -genkeypair -v \
@@ -98,7 +98,7 @@ You want v1, v2, and v3 all listed as true, and `arm64-v8a` inside the APK.
 
 `zapstore.yaml` in the repo root is the draft catalog file. It points at this GitHub repository and does not point at a local APK, so the committed file stays free of build paths. `supported_nips` lists `07`, `44`, `46`, and `55` (Amber).
 
-Devin publishes it himself, with his own Nostr key and the release keystore above. From a current `zsp`:
+The developer publishes it with their own Nostr key and the release keystore above. From a current `zsp`:
 
 1. Bump `package.json` version if this is a new release. `versionCode` has to be higher than the last one Zapstore accepted.
 2. Build the signed release APK with the commands above.
