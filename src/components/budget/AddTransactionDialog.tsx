@@ -22,6 +22,7 @@ import { useAISettings } from '@/hooks/useAISettings';
 import { useToast } from '@/hooks/useToast';
 import { createSplit, getTotalFromSplits } from '@/lib/splitUtils';
 import { ReceiptScanner } from './ReceiptScanner';
+import { PaymentMethodSelect } from './PaymentMethodSelect';
 import { findCategory } from '@/services/mapleAi';
 import type { ReceiptData } from '@/services/receiptOcr';
 import type { Bucket, Transaction, TransactionSplit } from '@/lib/budgetTypes';
@@ -556,25 +557,15 @@ export function AddTransactionDialog({
             )}
           </div>
 
-          {/* Payment method (optional, collapsed at bottom) */}
-          {paymentMethods.length > 0 && (
-            <div className="space-y-2 pt-2">
-              <Label>Payment Method <span className="text-muted-foreground font-normal">(optional)</span></Label>
-              <Select value={selectedPaymentMethod} onValueChange={setSelectedPaymentMethod}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select payment method..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No payment method</SelectItem>
-                  {paymentMethods.map((method) => (
-                    <SelectItem key={method} value={method}>
-                      {method}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          {/* Payment method — the five groups, plus any older free-text methods */}
+          <div className="space-y-2 pt-2">
+            <Label>Payment Method <span className="text-muted-foreground font-normal">(optional)</span></Label>
+            <PaymentMethodSelect
+              value={selectedPaymentMethod}
+              onValueChange={setSelectedPaymentMethod}
+              customMethods={paymentMethods}
+            />
+          </div>
         </div>
 
         {/* Sticky footer */}

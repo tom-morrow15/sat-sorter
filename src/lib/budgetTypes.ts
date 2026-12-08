@@ -34,6 +34,13 @@ export interface Transaction {
   partnerPubkey?: string; // Pubkey of the partner who logged this transaction (for shared budgets)
 }
 
+/**
+ * How a line item is planned to be paid. Optional: budgets saved before this
+ * field existed, and older app versions that ignore unknown keys, keep working.
+ * Month copies and shared-budget notes carry the field with the line item.
+ */
+export type PlannedPaymentMethod = 'ach' | 'cash' | 'credit' | 'bitcoin' | 'savings';
+
 export interface LineItem {
   id: string;
   name: string;
@@ -41,6 +48,7 @@ export interface LineItem {
   plannedAmountUsd?: number; // USD amount - source of truth for USD-anchored math
   btcPriceAtBudget?: number; // USD price of BTC when budget was created/last updated
   order: number;
+  plannedPaymentMethod?: PlannedPaymentMethod;
 }
 
 export interface Bucket {

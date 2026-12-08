@@ -228,7 +228,8 @@ function sameLine(a: LineItem, b: LineItem): boolean {
     && a.plannedAmount === b.plannedAmount
     && a.plannedAmountUsd === b.plannedAmountUsd
     && a.btcPriceAtBudget === b.btcPriceAtBudget
-    && a.order === b.order;
+    && a.order === b.order
+    && a.plannedPaymentMethod === b.plannedPaymentMethod;
 }
 
 function sameBucket(a: Bucket, b: Bucket): boolean {

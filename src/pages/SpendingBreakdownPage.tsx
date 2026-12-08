@@ -6,13 +6,16 @@ import {
   TrendingUp, TrendingDown, Minus, type LucideIcon,
 } from 'lucide-react';
 import { BudgetHeader } from '@/components/budget/BudgetHeader';
+import { MethodGlyph } from '@/components/budget/MethodGlyph';
 import { SpendingGauge } from '@/components/budget/SpendingGauge';
 import { WalletModalControlled } from '@/components/budget/WalletModalControlled';
 import { useBudget } from '@/hooks/useBudget';
 import { deriveBudgetTotals, percentUsed } from '@/lib/budgetSelectors';
+import { derivePaymentMethodBreakdown, paymentGaugeModel } from '@/lib/paymentMethods';
 import { formatSats, usdToSats } from '@/hooks/useBitcoinPrice';
 import { useBitcoinPrice } from '@/hooks/useBitcoinPrice';
 import { formatMonth } from '@/lib/budgetTypes';
+import { cn } from '@/lib/utils';
 
 const iconMap: Record<string, LucideIcon> = {
   home: Home, car: Car, utensils: Utensils, heart: Heart, 'piggy-bank': PiggyBank,
@@ -54,7 +57,12 @@ export default function SpendingBreakdownPage() {
   }, [currentBudget, btcPrice]);
 
   const totalSpentUsd = useMemo(() => breakdownData.reduce((sum, item) => sum + item.spentUsd, 0), [breakdownData]);
-  const totalBudgetUsd = useMemo(() => breakdownData.reduce((sum, item) => sum + item.plannedUsd, 0), [breakdownData]);
+
+  const paymentSlices = useMemo(
+    () => derivePaymentMethodBreakdown(currentBudget, btcPrice),
+    [currentBudget, btcPrice],
+  );
+  const paymentGauge = useMemo(() => paymentGaugeModel(paymentSlices), [paymentSlices]);
 
   const toDisplay = (usd: number): { value: number; label: string } => {
     if (currency === 'usd') {
@@ -71,9 +79,22 @@ export default function SpendingBreakdownPage() {
     return { value: sats, label: `${formatSats(sats)} sats` };
   };
 
-  const totalSpentDisplay = toDisplay(totalSpentUsd);
-  const totalBudgetDisplay = toDisplay(totalBudgetUsd);
-  const gaugeSegments = breakdownData.map((b) => ({ id: b.id, color: b.color, value: toDisplay(b.spentUsd).value }));
+  const totalLoggedDisplay = toDisplay(paymentGauge.totalLoggedUsd);
+  const totalPlannedDisplay = toDisplay(paymentGauge.totalPlannedUsd);
+  const gaugeSegments = paymentGauge.segments.map((segment) => ({
+    id: segment.id,
+    color: segment.color,
+    value: toDisplay(segment.value).value,
+    fill: segment.fill,
+    label: segment.label,
+  }));
+  const gaugeLabel = paymentSlices
+    .map((slice) => {
+      const logged = toDisplay(slice.spentUsd).label;
+      const planned = toDisplay(slice.plannedUsd).label;
+      return `${slice.label}: ${logged} logged of ${planned} planned`;
+    })
+    .join('. ');
 
   const monthLabel = useMemo(() => {
     const [year, month] = currentMonth.split('-').map(Number);
@@ -118,30 +139,89 @@ export default function SpendingBreakdownPage() {
           <h1 className="font-serif text-3xl leading-none">Breakdown</h1>
         </div>
 
-        {breakdownData.length === 0 ? (
+        {paymentSlices.length === 0 ? (
           <div className="surface-card text-center py-16 px-6 animate-slide-in-up" style={{ animationFillMode: 'both' }}>
             <p className="text-muted-foreground text-sm">No spending data yet for {monthLabel}.</p>
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Gauge card */}
-            <section className="bh-card px-5 pt-6 pb-5 text-center animate-slide-in-up" style={{ animationFillMode: 'both' }}>
-              <p className="bh-caption text-muted-foreground">
+            {/* Gauge card — arc sized by planned method, filled by what was logged */}
+            <section className="bh-card px-4 sm:px-5 pt-6 pb-4 animate-slide-in-up" style={{ animationFillMode: 'both' }}>
+              <p className="bh-caption text-muted-foreground text-center">
                 {monthLabel}
               </p>
               <div className="mt-4">
-                <SpendingGauge segments={gaugeSegments} size={320} thickness={24} gap={3}>
-                  <p className="bh-caption text-muted-foreground">Spent</p>
+                <SpendingGauge
+                  segments={gaugeSegments}
+                  size={320}
+                  thickness={24}
+                  gap={3}
+                  ariaLabel={gaugeLabel || 'Payment method breakdown'}
+                >
+                  <p className="bh-caption text-muted-foreground">Logged</p>
                   <p className="text-3xl sm:text-4xl font-mono mt-1 leading-none">
-                    {totalSpentDisplay.label}
+                    {totalLoggedDisplay.label}
                   </p>
-                  {totalBudgetUsd > 0 && (
+                  {paymentGauge.totalPlannedUsd > 0 && (
                     <p className="font-mono text-xs text-muted-foreground mt-2">
-                      of {totalBudgetDisplay.label} budget
+                      of {totalPlannedDisplay.label} planned
                     </p>
                   )}
                 </SpendingGauge>
               </div>
+
+              <h2 className="bh-caption text-muted-foreground text-left mt-1 mb-1">Planned vs logged</h2>
+              <ul className="divide-y divide-border">
+                {paymentSlices.map((slice) => {
+                  const planned = toDisplay(slice.plannedUsd);
+                  const logged = toDisplay(slice.spentUsd);
+                  const gap = toDisplay(Math.abs(slice.remainingUsd));
+                  const percent = slice.plannedUsd > 0
+                    ? Math.min(100, Math.round((slice.spentUsd / slice.plannedUsd) * 100))
+                    : slice.spentUsd > 0 ? 100 : 0;
+                  return (
+                    <li key={slice.id} className="py-3">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          aria-hidden
+                          className="h-8 w-1 rounded-sm shrink-0"
+                          style={{ backgroundColor: slice.color }}
+                        />
+                        <MethodGlyph method={slice.id} className="h-5 w-5 text-lg shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium truncate">{slice.label}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground mt-0.5">
+                            {planned.label} planned
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className={cn('font-mono text-sm', slice.isOver && 'text-destructive')}>
+                            {logged.label}
+                          </p>
+                          <p className={cn(
+                            'font-mono text-[11px] mt-0.5',
+                            slice.isOver ? 'text-destructive' : 'text-muted-foreground',
+                          )}>
+                            {slice.isOver ? `${gap.label} over` : `${gap.label} left`}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-2 ml-[1.65rem] h-1 bh-track">
+                        <div
+                          className="h-full bh-fill"
+                          style={{
+                            width: `${percent}%`,
+                            backgroundColor: slice.isOver ? 'hsl(var(--destructive))' : slice.color,
+                          }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-[11px] leading-relaxed text-muted-foreground pt-2">
+                Savings fills when you log a transfer with that method. That money is set aside, and the slice still shows planned versus logged.
+              </p>
             </section>
 
             {/* Trend card */}
@@ -176,7 +256,7 @@ export default function SpendingBreakdownPage() {
             )}
 
             {/* Category list */}
-            <section className="animate-slide-in-up" style={{ animationDelay: '0.15s', animationFillMode: 'both' }}>
+            {breakdownData.length > 0 && <section className="animate-slide-in-up" style={{ animationDelay: '0.15s', animationFillMode: 'both' }}>
               <div className="flex items-center justify-between mb-2.5 px-1">
                 <h2 className="bh-caption text-muted-foreground">
                   Spending Categories
@@ -226,7 +306,7 @@ export default function SpendingBreakdownPage() {
                   );
                 })}
               </ul>
-            </section>
+            </section>}
           </div>
         )}
       </main>

@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { TransactionSearchFilter } from './TransactionSearchFilter';
+import { PaymentMethodSelect } from './PaymentMethodSelect';
 import { CSVImportDialog } from './CSVImportDialog';
 import { DeletionConfirmDialog } from './DeletionConfirmDialog';
 import { SplitEditor } from './SplitEditor';
@@ -717,19 +718,11 @@ export function TransactionsPanel({
             {/* Payment Method Selection */}
             <div className="space-y-2">
               <Label>Payment Method (optional)</Label>
-              <Select value={newPaymentMethod} onValueChange={setNewPaymentMethod}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select payment method..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No payment method</SelectItem>
-                  {paymentMethods.map((method) => (
-                    <SelectItem key={method} value={method}>
-                      {method}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PaymentMethodSelect
+                value={newPaymentMethod}
+                onValueChange={setNewPaymentMethod}
+                customMethods={paymentMethods}
+              />
             </div>
           </div>
           <DialogFooter>

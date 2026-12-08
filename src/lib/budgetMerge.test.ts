@@ -227,6 +227,28 @@ describe('mergeMonthlyBudgets', () => {
     const merged = mergeMonthlyBudgets(local, remote);
     expect(merged.transactions.find(t => t.id === 't-wife')?.partnerPubkey).toBe('wife-pubkey');
   });
+
+  it('keeps the planned payment method from the newer snapshot', () => {
+    const local = month({
+      updatedAt: 20,
+      buckets: [bucket('b1', 'Housing', [{ ...lineItem('rent', 'Rent', 100), plannedPaymentMethod: 'ach' }])],
+    });
+    const remote = month({
+      updatedAt: 10,
+      buckets: [bucket('b1', 'Housing', [lineItem('rent', 'Rent', 100)])],
+    });
+    expect(mergeMonthlyBudgets(local, remote).buckets[0].lineItems[0].plannedPaymentMethod).toBe('ach');
+
+    const olderLocal = month({
+      updatedAt: 5,
+      buckets: [bucket('b1', 'Housing', [lineItem('rent', 'Rent', 100)])],
+    });
+    const newerRemote = month({
+      updatedAt: 30,
+      buckets: [bucket('b1', 'Housing', [{ ...lineItem('rent', 'Rent', 100), plannedPaymentMethod: 'credit' }])],
+    });
+    expect(mergeMonthlyBudgets(olderLocal, newerRemote).buckets[0].lineItems[0].plannedPaymentMethod).toBe('credit');
+  });
 });
 
 // ─── cloneBudgetForMonth (copy previous month) ─────────────────
@@ -278,5 +300,15 @@ describe('cloneBudgetForMonth', () => {
     // Defensive: tombstoned items shouldn't even be in the live source array,
     // but if stale data slips through, the copy must exclude them too.
     expect(copy.buckets[0].lineItems.map(li => li.id)).not.toContain('flex-pay');
+  });
+
+  it('keeps each line item planned payment method on the new month', () => {
+    const source = month({
+      buckets: [bucket('b1', 'Housing', [{ ...lineItem('rent', 'Rent', 1800), plannedPaymentMethod: 'ach' }])],
+    });
+    const copy = cloneBudgetForMonth(source, '2026-10');
+    expect(copy.buckets[0].lineItems[0].plannedPaymentMethod).toBe('ach');
+    expect(copy.buckets[0].lineItems[0].id).not.toBe('rent');
+    expect(copy.buckets[0].lineItems[0].name).toBe('Rent');
   });
 });

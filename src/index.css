@@ -43,6 +43,7 @@
 
     --mustard: 41 68% 55%;             /* #D9A63E */
     --petrol: 176 40% 31%;             /* #2F6E6A */
+    --vault: 222 28% 42%;              /* steel — savings, distinct from petrol */
 
     --border: 30 14% 80%;              /* hairline on linen */
     --input: 30 14% 78%;
@@ -98,6 +99,7 @@
 
     --mustard: 41 72% 60%;
     --petrol: 176 42% 42%;
+    --vault: 222 32% 72%;
 
     --border: 30 10% 22%;
     --input: 30 10% 22%;
