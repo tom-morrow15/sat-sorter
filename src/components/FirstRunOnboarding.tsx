@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Zap, DollarSign, Bitcoin, ChevronRight, Check, X, BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBudget } from '@/hooks/useBudget';
@@ -7,19 +7,36 @@ import { createEncryptedSerializer } from '@/lib/secureStorage';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { WelcomeTour } from '@/components/WelcomeTour';
 import { cn } from '@/lib/utils';
+import type { PlannedPaymentMethod } from '@/lib/budgetTypes';
+import { PLANNED_PAYMENT_METHODS, starterPaymentChoices } from '@/lib/paymentMethods';
+import { MethodGlyph } from '@/components/budget/MethodGlyph';
 
 const ONBOARDING_KEY = 'sat-sorter-onboarding-completed';
 const serializer = createEncryptedSerializer<boolean>();
 
-type Step = 'welcome' | 'currency' | 'income' | 'tourPrompt' | 'done';
+type Step = 'welcome' | 'currency' | 'income' | 'payments' | 'tourPrompt' | 'done';
+
+const METHOD_HINT: Record<PlannedPaymentMethod, string> = {
+  ach: 'Bank draft',
+  cash: 'Cash or debit',
+  credit: 'Card bill next month',
+  bitcoin: 'Pay in bitcoin',
+  savings: 'Set aside',
+};
 
 export function FirstRunOnboarding() {
   const { state: onboardingState } = useOnboarding();
-  const { toggleCurrency, currency, currentBudget } = useBudget();
+  const { toggleCurrency, currency, currentBudget, setPlannedPaymentMethods } = useBudget();
   const [completed, setCompleted] = useLocalStorage<boolean>(ONBOARDING_KEY, false, serializer);
   const [step, setStep] = useState<Step>('welcome');
   const [incomeAmount, setIncomeAmount] = useState('');
   const [showTour, setShowTour] = useState(false);
+  const [paymentChoices, setPaymentChoices] = useState<Record<string, PlannedPaymentMethod | undefined>>({});
+
+  const starterRows = useMemo(
+    () => starterPaymentChoices(currentBudget.buckets),
+    [currentBudget],
+  );
 
   // Only show for authenticated or guest users who haven't completed onboarding
   const shouldShow =
@@ -62,6 +79,20 @@ export function FirstRunOnboarding() {
         // Update the salary line item with the user's income
       }
     }
+    setStep('payments');
+  };
+
+  const handleSavePayments = () => {
+    setPlannedPaymentMethods(starterRows.map((row) => ({
+      bucketId: row.bucketId,
+      lineItemId: row.lineItemId,
+      method: row.lineItemId in paymentChoices ? paymentChoices[row.lineItemId] : row.method,
+    })));
+    setCompleted(true);
+    setStep('tourPrompt');
+  };
+
+  const handleSkipPayments = () => {
     setCompleted(true);
     setStep('tourPrompt');
   };
@@ -102,7 +133,7 @@ export function FirstRunOnboarding() {
             <div className="space-y-2">
               <h2 className="text-2xl font-serif tracking-tight">Welcome to Sat Sorter</h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Zero-based budgeting on a Bitcoin standard. Let's set up your budget in 2 quick steps.
+                Zero-based budgeting on a Bitcoin standard. Let's set up your budget in a few quick steps.
               </p>
             </div>
             <div className="space-y-2 text-left">
@@ -117,6 +148,12 @@ export function FirstRunOnboarding() {
                   <span className="font-mono text-xs text-primary">2</span>
                 </div>
                 <span className="text-muted-foreground">Add your monthly income</span>
+              </div>
+              <div className="flex items-center gap-3 text-sm">
+                <div className="h-6 w-6 rounded-sm bg-primary/10 flex items-center justify-center shrink-0">
+                  <span className="font-mono text-xs text-primary">3</span>
+                </div>
+                <span className="text-muted-foreground">Plan how you'll pay each bill</span>
               </div>
             </div>
             <Button
@@ -254,11 +291,103 @@ export function FirstRunOnboarding() {
             </div>
 
             <button
-              onClick={handleComplete}
+              onClick={() => setStep('payments')}
               className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1 mx-auto"
             >
               <BookOpen className="h-3.5 w-3.5" />
               Skip — I'll set up income later
+            </button>
+          </div>
+        )}
+
+        {step === 'payments' && (
+          <div className="p-6 sm:p-8 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="text-center space-y-2 px-4">
+              <h2 className="text-2xl font-serif tracking-tight">How will you pay?</h2>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Tag each bill with the way you expect to pay it. Breakdown then compares that plan with what you log, including how much is headed for the credit card bill.
+              </p>
+            </div>
+
+            <ul className="grid grid-cols-1 gap-1.5">
+              {PLANNED_PAYMENT_METHODS.map((method) => (
+                <li key={method.id} className="flex items-center gap-2 text-sm min-w-0">
+                  <MethodGlyph method={method.id} className="h-4 w-4 text-base shrink-0" />
+                  <span className="font-medium w-[5.5rem] shrink-0">{method.label}</span>
+                  <span className="text-muted-foreground truncate">{METHOD_HINT[method.id]}</span>
+                </li>
+              ))}
+            </ul>
+
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Suggestions are filled in where the name is obvious. Tap a mark to change it, and tap it again to clear it.
+            </p>
+
+            <div className="space-y-3">
+              {starterRows.reduce<Array<{ name: string; rows: typeof starterRows }>>((groups, row) => {
+                const last = groups[groups.length - 1];
+                if (!last || last.name !== row.bucketName) groups.push({ name: row.bucketName, rows: [row] });
+                else last.rows.push(row);
+                return groups;
+              }, []).map((group) => (
+                <div key={group.name}>
+                  <p className="bh-caption text-muted-foreground mb-1.5">{group.name}</p>
+                  <div className="rounded-md border border-border divide-y divide-border">
+                    {group.rows.map((row) => {
+                      const selected = row.lineItemId in paymentChoices
+                        ? paymentChoices[row.lineItemId]
+                        : row.method;
+                      return (
+                        <div key={row.lineItemId} className="px-2.5 py-2">
+                          <p className="text-sm font-medium truncate">{row.name}</p>
+                          <div className="mt-1.5 flex gap-1" role="group" aria-label={`Payment method for ${row.name}`}>
+                            {PLANNED_PAYMENT_METHODS.map((method) => {
+                              const on = selected === method.id;
+                              return (
+                                <button
+                                  key={method.id}
+                                  type="button"
+                                  aria-label={`${method.label} for ${row.name}`}
+                                  aria-pressed={on}
+                                  title={method.label}
+                                  onClick={() => setPaymentChoices((prev) => ({
+                                    ...prev,
+                                    [row.lineItemId]: on ? undefined : method.id,
+                                  }))}
+                                  className={cn(
+                                    'h-9 flex-1 rounded-md border inline-flex items-center justify-center transition-colors',
+                                    on
+                                      ? 'border-primary bg-primary/10 text-foreground'
+                                      : 'border-border text-muted-foreground hover:border-primary/40',
+                                  )}
+                                >
+                                  <MethodGlyph method={method.id} className="h-4 w-4 text-base" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <Button onClick={() => setStep('income')} variant="ghost" className="flex-1">
+                Back
+              </Button>
+              <Button onClick={handleSavePayments} className="flex-1 btn-interactive">
+                Use these
+              </Button>
+            </div>
+            <button
+              type="button"
+              onClick={handleSkipPayments}
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors w-full text-center"
+            >
+              Skip — I'll set these later
             </button>
           </div>
         )}
@@ -281,6 +410,7 @@ export function FirstRunOnboarding() {
                 'Zero-based budgeting basics',
                 'Switching between USD & Bitcoin',
                 'Setting up categories & line items',
+                'Planning how you will pay',
                 'Adding transactions & splits',
                 'Budget partners (shared budgets)',
                 'Lightning wallet auto-tracking',

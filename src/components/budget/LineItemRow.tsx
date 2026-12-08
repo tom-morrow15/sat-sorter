@@ -9,6 +9,9 @@ import type { LineItem, Transaction } from '@/lib/budgetTypes';
 import type { BTCMapElement } from '@/hooks/useBTCMap';
 import { MerchantBadge } from './MerchantIndicator';
 import { DeletionConfirmDialog } from './DeletionConfirmDialog';
+import { MethodGlyph } from './MethodGlyph';
+import { PlannedPaymentPicker } from './PlannedPaymentPicker';
+import { methodById, readPlannedMethod } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 
 interface LineItemRowProps {
@@ -37,6 +40,7 @@ export function LineItemRow({
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const spentSats = calculateSpentForLineItem(lineItem.id, transactions);
+  const plannedMethod = readPlannedMethod(lineItem.plannedPaymentMethod);
 
   let spent = 0, remaining = 0, percentSpent = 0, isOverBudget = false;
 
@@ -58,7 +62,14 @@ export function LineItemRow({
 
   const formatAmount = (lineItemData = lineItem, compact = false) => {
     if (currency === 'usd') {
-      return formatUsd(getLineItemUsdAmount(lineItemData, price));
+      const usd = getLineItemUsdAmount(lineItemData, price);
+      if (compact && Math.abs(usd) >= 100) {
+        return usd.toLocaleString('en-US', {
+          style: 'currency', currency: 'USD',
+          minimumFractionDigits: 0, maximumFractionDigits: 0,
+        });
+      }
+      return formatUsd(usd);
     }
     const sats = lineItemData.plannedAmount || 0;
     if (compact && sats >= 1_000_000) return `${(sats / 1_000_000).toFixed(1)}M`;
@@ -199,8 +210,17 @@ export function LineItemRow({
     <>
       <div className="group py-2.5 border-t border-border first:border-t-0 animate-list-item">
         <div className="flex items-center gap-2.5">
-          <div className="flex-1 min-w-0 flex items-center gap-1.5">
+          <div className="flex-1 min-w-0 flex items-center gap-1">
             <span className="text-sm font-medium truncate">{lineItem.name}</span>
+            {plannedMethod && (
+              <span className="shrink-0 text-base leading-none" title={methodById(plannedMethod).label}>
+                <MethodGlyph method={plannedMethod} className="h-[1.05em] w-[1.05em]" />
+              </span>
+            )}
+            <PlannedPaymentPicker
+              value={plannedMethod}
+              onChange={(method) => onUpdate(bucketId, lineItem.id, { plannedPaymentMethod: method })}
+            />
             {!isIncome && merchants.length > 0 && (
               <div className="flex-shrink-0">
                 <MerchantBadge lineItemName={lineItem.name} merchants={merchants} />

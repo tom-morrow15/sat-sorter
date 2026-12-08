@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { TransactionSearchFilter } from './TransactionSearchFilter';
+import { PaymentAccountField, PaymentMethodSelect } from './PaymentMethodSelect';
 import { CSVImportDialog } from './CSVImportDialog';
 import { DeletionConfirmDialog } from './DeletionConfirmDialog';
 import { SplitEditor } from './SplitEditor';
@@ -86,6 +87,7 @@ export function TransactionsPanel({
   const [newDescription, setNewDescription] = useState('');
   const [newIsIncome, setNewIsIncome] = useState(false);
   const [newPaymentMethod, setNewPaymentMethod] = useState('');
+  const [newPaymentAccount, setNewPaymentAccount] = useState('');
   const [showAddNewMethod, setShowAddNewMethod] = useState(false);
 
   // Use paymentMethods from props (now single source of truth from useBudget)
@@ -152,6 +154,9 @@ export function TransactionsPanel({
         bucketId: null,
         isIncome: newIsIncome,
         paymentMethod: newPaymentMethod && newPaymentMethod !== 'none' ? newPaymentMethod : undefined,
+        paymentAccount: newPaymentMethod && newPaymentMethod !== 'none' && newPaymentAccount.trim()
+          ? newPaymentAccount.trim()
+          : undefined,
       };
 
       // When in USD mode, store the USD amount as source of truth
@@ -166,6 +171,7 @@ export function TransactionsPanel({
       setNewDescription('');
       setNewIsIncome(false);
       setNewPaymentMethod('');
+      setNewPaymentAccount('');
       setShowAddDialog(false);
     }
   };
@@ -204,6 +210,7 @@ export function TransactionsPanel({
 
     const base = selectedTransaction;
     const pm = newPaymentMethod && newPaymentMethod !== 'none' ? newPaymentMethod : undefined;
+    const account = pm && newPaymentAccount.trim() ? newPaymentAccount.trim() : undefined;
     const newTxs: Omit<Transaction, 'id'>[] = splits.map(split => ({
       amount: split.amount,
       amountUsd: split.amountUsd,
@@ -214,6 +221,7 @@ export function TransactionsPanel({
       bucketId: split.bucketId,
       isIncome: base.isIncome,
       paymentMethod: pm,
+      paymentAccount: account,
     }));
 
     if (onAddTransactions) {
@@ -227,6 +235,8 @@ export function TransactionsPanel({
     setNewAmount('');
     setNewDescription('');
     setNewIsIncome(false);
+    setNewPaymentMethod('');
+    setNewPaymentAccount('');
     setShowSplitEditor(false);
     setSelectedTransaction(null);
     setIsAddingSplit(false);
@@ -263,6 +273,7 @@ export function TransactionsPanel({
       onDeleteTransaction(selectedTransaction.id);
       
       const pm = selectedTransaction.paymentMethod;
+      const account = selectedTransaction.paymentAccount;
       splits.forEach(split => {
         const newTx: Omit<Transaction, 'id'> = {
           amount: split.amount,
@@ -274,6 +285,7 @@ export function TransactionsPanel({
           bucketId: split.bucketId,
           isIncome: selectedTransaction.isIncome,
           paymentMethod: pm,
+          paymentAccount: account,
           // Preserve NWC origin metadata so split transactions retain their source
           source: selectedTransaction.source,
           paymentHash: selectedTransaction.paymentHash,
@@ -717,19 +729,19 @@ export function TransactionsPanel({
             {/* Payment Method Selection */}
             <div className="space-y-2">
               <Label>Payment Method (optional)</Label>
-              <Select value={newPaymentMethod} onValueChange={setNewPaymentMethod}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select payment method..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No payment method</SelectItem>
-                  {paymentMethods.map((method) => (
-                    <SelectItem key={method} value={method}>
-                      {method}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PaymentMethodSelect
+                value={newPaymentMethod}
+                onValueChange={(value) => {
+                  setNewPaymentMethod(value);
+                  if (!value || value === 'none') setNewPaymentAccount('');
+                }}
+                customMethods={paymentMethods}
+              />
+              <PaymentAccountField
+                methodValue={newPaymentMethod}
+                value={newPaymentAccount}
+                onChange={setNewPaymentAccount}
+              />
             </div>
           </div>
           <DialogFooter>

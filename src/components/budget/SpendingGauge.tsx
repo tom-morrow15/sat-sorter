@@ -7,6 +7,14 @@ export interface GaugeSegment {
   value: number;
   /** Fill color (hex or CSS color). */
   color: string;
+  /**
+   * Portion of this segment to paint solid, 0–1+.
+   * Omit to paint the whole segment (the original solid-arc behavior).
+   * Values above 1 paint the segment full; the legend carries the overage.
+   */
+  fill?: number;
+  /** Accessible name for this slice. */
+  label?: string;
 }
 
 interface SpendingGaugeProps {
@@ -19,6 +27,8 @@ interface SpendingGaugeProps {
   gap?: number;
   /** Content rendered centered inside the semi-circle. */
   children?: React.ReactNode;
+  /** Replaces the default accessible name when the segments are described outside. */
+  ariaLabel?: string;
 }
 
 /**
@@ -61,6 +71,7 @@ export function SpendingGauge({
   thickness = 22,
   gap = 3,
   children,
+  ariaLabel,
 }: SpendingGaugeProps) {
   // A half-circle of radius r is a rectangle of width 2r and height r. We need
   // a little padding around it so the stroke's round caps aren't clipped.
@@ -86,7 +97,7 @@ export function SpendingGauge({
     const available = ARC_SWEEP - totalGap;
 
     let cursor = ARC_START;
-    const out: Array<{ id: string; d: string; color: string }> = [];
+    const out: Array<{ id: string; d: string; color: string; opacity: number; label?: string }> = [];
 
     positive.forEach((seg, i) => {
       const share = seg.value / total;
@@ -94,7 +105,29 @@ export function SpendingGauge({
       const start = cursor;
       const end = cursor - segSweep; // clockwise => decreasing degrees
       if (segSweep > 0.01) {
-        out.push({ id: seg.id, color: seg.color, d: arcPath(cx, cy, r, start, end) });
+        if (seg.fill == null) {
+          out.push({ id: seg.id, color: seg.color, opacity: 1, label: seg.label, d: arcPath(cx, cy, r, start, end) });
+        } else {
+          // Faint plan, then a solid portion for what has been logged.
+          out.push({
+            id: `${seg.id}-plan`,
+            color: seg.color,
+            opacity: 0.32,
+            label: seg.label,
+            d: arcPath(cx, cy, r, start, end),
+          });
+          const ratio = Math.max(0, Math.min(seg.fill, 1));
+          if (ratio > 0.004) {
+            const fillEnd = start - segSweep * ratio;
+            out.push({
+              id: `${seg.id}-fill`,
+              color: seg.color,
+              opacity: 1,
+              label: seg.label,
+              d: arcPath(cx, cy, r, start, fillEnd),
+            });
+          }
+        }
       }
       // Apply gap between segments (not after the last one).
       cursor = end - (i < positive.length - 1 ? gap : 0);
@@ -113,7 +146,7 @@ export function SpendingGauge({
         preserveAspectRatio="xMidYMid meet"
         className="block w-full h-auto"
         role="img"
-        aria-label="Spending breakdown gauge"
+        aria-label={ariaLabel || 'Spending breakdown gauge'}
       >
         {/* Track (always a full semi-circle) — flat, solid */}
         <path
@@ -134,7 +167,10 @@ export function SpendingGauge({
             stroke={p.color}
             strokeWidth={thickness}
             strokeLinecap="butt"
-          />
+            strokeOpacity={p.opacity}
+          >
+            {p.label && <title>{p.label}</title>}
+          </path>
         ))}
       </svg>
 

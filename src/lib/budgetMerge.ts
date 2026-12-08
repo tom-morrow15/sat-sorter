@@ -10,8 +10,9 @@ import { generateId, type MonthlyBudget } from './budgetTypes';
  *   copy never affects the source month.
  * - No tombstone lists, transactions, or sync history are carried over —
  *   the copy starts clean.
- * - Line items keep their planned amounts; btcPriceAtBudget is reset to the
- *   price at copy time (or the source's last known price as fallback).
+ * - Line items keep their planned amounts and planned payment method.
+ *   btcPriceAtBudget is reset to the price at copy time (or the source's
+ *   last known price as fallback).
  */
 export function cloneBudgetForMonth(
   source: MonthlyBudget,
