@@ -15,6 +15,9 @@ const config: CapacitorConfig = {
     // so content is not hidden. CSS safe-area insets stay available on the web.
     adjustMarginsForEdgeToEdge: 'force',
     backgroundColor: '#171412',
+    // Lets the WebView open ws://127.0.0.1 (Citrine). The network security
+    // config still refuses cleartext to every other host. See docs/PHONE_RELAYS.md.
+    allowMixedContent: true,
   },
   server: {
     androidScheme: 'https',

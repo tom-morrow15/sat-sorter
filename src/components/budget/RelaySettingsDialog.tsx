@@ -28,6 +28,8 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useRelayHealth } from '@/hooks/useRelayHealth';
 import { useToast } from '@/hooks/useToast';
 import type { Relay } from '@/contexts/AppContext';
+import { CITRINE_RELAY_URL } from '@/lib/budgetBackup/protocol';
+import { isAllowedRelayUrl, isLoopbackRelayUrl, normalizeRelayInput } from '@/lib/relayUrl';
 
 interface RelaySettingsDialogProps {
   open: boolean;
@@ -42,19 +44,6 @@ const RECOMMENDED_RELAYS: { url: string; name: string; blurb: string }[] = [
   { url: 'wss://relay.ditto.pub', name: 'Ditto', blurb: 'Reliable open-source relay' },
   { url: 'wss://relay.nostr.band', name: 'Nostr.band', blurb: 'Search and indexing relay' },
 ];
-
-const normalizeRelayUrl = (url: string): string => {
-  const trimmed = url.trim();
-  try {
-    return new URL(trimmed).toString();
-  } catch {
-    try {
-      return new URL(`wss://${trimmed}`).toString();
-    } catch {
-      return trimmed;
-    }
-  }
-};
 
 function hostOf(url: string): string {
   try { return new URL(url).host; } catch { return url; }
@@ -93,7 +82,7 @@ export function RelaySettingsDialog({ open, onOpenChange }: RelaySettingsDialogP
   const { user } = useCurrentUser();
   const { mutate: publishEvent } = useNostrPublish();
   const { toast } = useToast();
-  const { results, testAll, testing } = useRelayHealth();
+  const { results, testAll, testRelay, testing } = useRelayHealth();
 
   const [newRelayUrl, setNewRelayUrl] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -128,7 +117,8 @@ export function RelaySettingsDialog({ open, onOpenChange }: RelaySettingsDialogP
     // Publish NIP-65 relay list (PUBLIC relays only — private relays never
     // leave this device). Other apps use this list to know where to reach us.
     if (user) {
-      const publicRelays = newRelays.filter(r => !r.private);
+      // Private relays and anything on this phone stay off the public NIP-65 list.
+      const publicRelays = newRelays.filter(r => !r.private && !isLoopbackRelayUrl(r.url));
       const tags = publicRelays.map(relay => {
         if (relay.read && relay.write) return ['r', relay.url];
         if (relay.read) return ['r', relay.url, 'read'];
@@ -139,26 +129,26 @@ export function RelaySettingsDialog({ open, onOpenChange }: RelaySettingsDialogP
   };
 
   const addRelay = (rawUrl: string, options: { private: boolean }) => {
-    // Be forgiving about what the user pastes: https:// URLs are converted to
-    // wss:// (relays are websockets), and bare hostnames get wss:// prefixed.
-    let url = rawUrl.trim();
-    if (/^http:\/\//i.test(url)) url = url.replace(/^http/i, 'ws');
-    else if (/^https:\/\//i.test(url)) url = url.replace(/^https/i, 'wss');
-
-    const normalized = normalizeRelayUrl(url);
-    if (!/^wss?:\/\//i.test(normalized)) {
+    let normalized = rawUrl.trim();
+    try {
+      normalized = normalizeRelayInput(rawUrl);
+    } catch {
+      normalized = rawUrl.trim();
+    }
+    if (!isAllowedRelayUrl(normalized)) {
       toast({
         title: 'Invalid relay address',
-        description: 'Relay addresses look like wss://relay.example.com — check for typos and try again.',
+        description: 'Use wss:// for a relay on the internet, Tailscale, or Umbrel. Cleartext ws:// is only allowed for this phone (localhost or 127.0.0.1), such as Citrine.',
         variant: 'destructive',
       });
       return;
     }
+    const loopback = isLoopbackRelayUrl(normalized);
     if (relays.some(r => sameRelay(r.url, normalized))) {
       toast({ title: 'Already added', description: 'This relay is already in your list.', variant: 'destructive' });
       return;
     }
-    saveRelays([...relays, { url: normalized, read: true, write: true, private: options.private }]);
+    saveRelays([...relays, { url: normalized, read: true, write: true, private: loopback || options.private }]);
   };
 
   const removeRelay = (url: string) => {
@@ -193,6 +183,26 @@ export function RelaySettingsDialog({ open, onOpenChange }: RelaySettingsDialogP
             store scrambled data they cannot read.
           </DialogDescription>
         </DialogHeader>
+
+        <div className="space-y-2 rounded-md border border-border/50 p-3">
+          <h3 className="text-sm font-medium">On this phone</h3>
+          <p className="text-xs text-muted-foreground">
+            Citrine listens at {CITRINE_RELAY_URL} by default. Nostr Vault uses its own port:
+            open Your vault and use Copy Address (it looks like wss://127.0.0.1 and a port).
+            For an always-on copy, add your Umbrel Nostr relay over Tailscale as wss:// and leave it private.
+            One OK from a private relay confirms a month. These addresses are never published in your public relay list.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => addRelay(CITRINE_RELAY_URL, { private: true })}
+            >
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              Add Citrine
+            </Button>
+          </div>
+        </div>
 
         <div className="flex justify-end">
           <Button
@@ -294,6 +304,9 @@ export function RelaySettingsDialog({ open, onOpenChange }: RelaySettingsDialogP
                             <Globe className="h-3 w-3" /> public
                           </span>
                         )}
+                        <Button variant="ghost" size="sm" onClick={() => testRelay(relay.url)}>
+                          Test
+                        </Button>
                         <button
                           className="text-muted-foreground hover:text-foreground"
                           onClick={() => removeRelay(relay.url)}
@@ -333,10 +346,13 @@ export function RelaySettingsDialog({ open, onOpenChange }: RelaySettingsDialogP
                         <div className="flex items-center gap-1.5">
                           <Switch
                             id={`priv-${relay.url}`}
-                            checked={!!relay.private}
+                            checked={!!relay.private || isLoopbackRelayUrl(relay.url)}
+                            disabled={isLoopbackRelayUrl(relay.url)}
                             onCheckedChange={() => toggleFlag(relay.url, 'private')}
                           />
-                          <Label htmlFor={`priv-${relay.url}`} className="text-xs">Private</Label>
+                          <Label htmlFor={`priv-${relay.url}`} className="text-xs">
+                            {isLoopbackRelayUrl(relay.url) ? 'Private (this phone)' : 'Private'}
+                          </Label>
                         </div>
                       </div>
                     </div>

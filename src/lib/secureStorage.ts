@@ -88,10 +88,22 @@ export function isSecureStorageReady(): boolean {
 
 const PREFIX = 'enc:v1:';
 
+/** Base64 without spreading the whole buffer into one call, which throws on a large month. */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const size = 0x4000;
+  for (let i = 0; i < bytes.length; i += size) {
+    const chunk = bytes.subarray(i, i + size);
+    binary += String.fromCharCode.apply(null, chunk as unknown as number[]);
+  }
+  return btoa(binary);
+}
+
 /**
  * Encrypt a string value using XChaCha20-Poly1305.
  * Returns a string prefixed with 'enc:v1:' followed by base64(nonce + ciphertext).
  * If the device key is not loaded, returns the plaintext unchanged (no-op).
+ * Callers that must not persist plaintext should refuse a result that does not start with enc:v1:.
  */
 export function encryptValue(plaintext: string): string {
   if (!deviceKey || !plaintext) return plaintext;
@@ -102,7 +114,7 @@ export function encryptValue(plaintext: string): string {
     const combined = new Uint8Array(nonce.length + ciphertext.length);
     combined.set(nonce);
     combined.set(ciphertext, nonce.length);
-    return PREFIX + btoa(String.fromCharCode(...combined));
+    return PREFIX + bytesToBase64(combined);
   } catch {
     return plaintext;
   }

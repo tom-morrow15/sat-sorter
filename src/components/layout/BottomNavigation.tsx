@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useBudget } from '@/hooks/useBudget';
 import { useBudgetAutoSave } from '@/hooks/useBudgetAutoSave';
+import { BackupRestoreDialog } from '@/components/budget/BackupRestoreDialog';
 import { useAddTransaction } from '@/components/budget/AddTransactionProvider';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { cn } from '@/lib/utils';
@@ -12,10 +13,11 @@ export function BottomNavigation() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const { currentBudget, fullState } = useBudget();
+  const { currentBudget } = useBudget();
   const { openAddTransaction } = useAddTransaction() ?? {};
+  const [backupOpen, setBackupOpen] = useState(false);
 
-  const { status: autoSaveStatus, canAutoSave } = useBudgetAutoSave(fullState);
+  const { status: syncState, label: syncLabel, canAutoSave } = useBudgetAutoSave();
 
   // Read the unviewed NWC import count — synced via localStorage custom events
   const [unviewedImports] = useLocalStorage<number>('nwc-unviewed-count', 0);
@@ -68,12 +70,11 @@ export function BottomNavigation() {
   };
 
   const syncConfig = {
-    idle: { icon: Cloud, color: 'text-muted-foreground/50', label: 'Synced' },
-    saving: { icon: RefreshCw, color: 'text-primary animate-spin', label: 'Saving' },
-    saved: { icon: Cloud, color: 'text-success', label: 'Saved' },
-    error: { icon: CloudOff, color: 'text-destructive', label: 'Error' },
-    offline: { icon: CloudOff, color: 'text-muted-foreground/50', label: 'Offline' },
-  }[autoSaveStatus];
+    synced: { icon: Cloud, color: 'text-success', label: syncLabel },
+    pending: { icon: RefreshCw, color: 'text-primary', label: syncLabel },
+    error: { icon: CloudOff, color: 'text-destructive', label: syncLabel },
+    offline: { icon: CloudOff, color: 'text-muted-foreground/50', label: syncLabel },
+  }[syncState];
 
   const SyncIcon = syncConfig.icon;
 
@@ -158,8 +159,12 @@ export function BottomNavigation() {
 
           {/* Sync indicator — flex-1 to match More */}
           <button
+            type="button"
+            onClick={() => setBackupOpen(true)}
+            aria-haspopup="dialog"
+            aria-label={`Backup and sync, ${syncConfig.label}`}
             className="flex flex-col items-center justify-center flex-1 h-full gap-1 touch-target"
-            title={!user ? 'Log in with Nostr to enable cloud sync' : !canAutoSave ? 'Cloud sync unavailable' : `Cloud sync: ${syncConfig.label}`}
+            title={!user ? 'Log in with Nostr to back up this budget' : `Backup and sync: ${syncConfig.label}`}
           >
             <div className={cn(
               'flex items-center justify-center h-8 w-12 rounded-full',
@@ -173,6 +178,7 @@ export function BottomNavigation() {
           </button>
         </div>
       </div>
+      <BackupRestoreDialog open={backupOpen} onOpenChange={setBackupOpen} />
     </nav>
   );
 }

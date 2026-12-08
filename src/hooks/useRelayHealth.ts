@@ -33,8 +33,8 @@ export function useRelayHealth() {
       const started = Date.now();
       let ws: WebSocket;
       try {
-        // Test through the same connection path the app actually uses
-        // (in dev, this may be the local relay proxy)
+        // Open the socket and close it as soon as it connects. This probe
+        // never sends a client message, so a test cannot leak a budget.
         ws = new WebSocket(mapRelayUrl(url));
       } catch {
         const result: RelayHealth = { state: 'failed', reason: 'Invalid relay URL', checkedAt: Date.now() };
